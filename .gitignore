@@ -1,0 +1,23 @@
+# Game saves
+*.sav
+*.bak
+
+# Generated game data
+*.usmap
+CXXHeaderDump/
+UE4SS_ObjectDump.txt
+mods/shared/
+
+# Runtime files
+*.log
+*.dll
+*.exe
+*.zip
+
+# IDE files
+.vs/
+.vscode/
+
+# Build artifacts
+dist/
+build/
