@@ -3,12 +3,54 @@ local HUD = {}
 
 local UEHelpers = require("UEHelpers")
 
+-- HUD appearance and positioning.
+local CONFIG = {
+    x = 40,
+    y = 100,
+    width = 240,
+    height = 112,
+
+    pollIntervalMs = 1000,
+
+    warningSeconds = 120,
+    criticalSeconds = 60,
+
+    background = {
+        R = 0.02, G = 0.06,
+        B = 0.09, A = 0.80
+    },
+
+    normalColor = {
+        R = 0.4, G = 0.9,
+        B = 1.0, A = 1.0
+    },
+
+    warningColor = {
+        R = 1.0, G = 0.8,
+        B = 0.1, A = 1.0
+    },
+
+    criticalColor = {
+        R = 1.0, G = 0.2,
+        B = 0.2, A = 1.0
+    },
+
+    titleColor = {
+        R = 0.75, G = 0.88,
+        B = 0.95, A = 1.0
+    }
+}
+
 local stateProvider = nil
 local initialized = false
 
 local widget = nil
-local countdownText = nil
 local widgetWorld = nil
+
+local countdownText = nil
+local statusText = nil
+local progressBar = nil
+
 local lastError = nil
 local failedWorld = nil
 
@@ -31,6 +73,13 @@ local function findClass(path)
     return object
 end
 
+local function setTextColor(text, color)
+    text:SetColorAndOpacity({
+        SpecifiedColor = color,
+        ColorUseRule = 0
+    })
+end
+
 local function destroyWidget()
     if isValid(widget) then
         widget:SetVisibility(1)
@@ -40,8 +89,10 @@ local function destroyWidget()
     end
 
     widget = nil
-    countdownText = nil
     widgetWorld = nil
+    countdownText = nil
+    statusText = nil
+    progressBar = nil
 end
 
 local function shouldShow(state)
@@ -52,34 +103,106 @@ local function shouldShow(state)
         and state.lastError == nil
 end
 
+-- Position a child relative to its parent canvas.
+local function addToCanvas(
+    canvas, child, x, y, width, height
+)
+    local slot = canvas:AddChildToCanvas(child)
+
+    if not isValid(slot) then
+        error("Canvas slot creation failed")
+    end
+
+    slot:SetAnchors({
+        Minimum = { X = 0, Y = 0 },
+        Maximum = { X = 0, Y = 0 }
+    })
+
+    slot:SetAlignment({
+        X = 0, Y = 0
+    })
+
+    slot:SetPosition({
+        X = x, Y = y
+    })
+
+    slot:SetAutoSize(false)
+
+    slot:SetSize({
+        X = width, Y = height
+    })
+
+    return slot
+end
+
+local function createText(
+    textClass, tree, canvas,
+    value, x, y, width, height,
+    fontSize, color
+)
+    local text = StaticConstructObject(
+        textClass, tree
+    )
+
+    if not isValid(text) then
+        error("TextBlock creation failed")
+    end
+
+    text:SetText(FText(value))
+
+    setTextColor(text, color)
+
+    -- Preserve the existing font and change its size.
+    -- Font sizing is optional if struct access fails.
+    local fontOK, fontError = pcall(function()
+        local font = text.Font
+        font.Size = fontSize
+        text:SetFont(font)
+    end)
+
+    if not fontOK then
+        log("Font sizing unavailable: "
+            .. tostring(fontError))
+    end
+
+    text:SetShadowOffset({
+        X = 1, Y = 1
+    })
+
+    text:SetShadowColorAndOpacity({
+        R = 0, G = 0,
+        B = 0, A = 0.8
+    })
+
+    text:SetVisibility(3)
+
+    addToCanvas(
+        canvas, text,
+        x, y, width, height
+    )
+
+    return text
+end
+
 local function createWidget(state)
-    log("Beginning UMG widget creation")
+    log("Beginning styled UMG widget creation")
 
     local pc = UEHelpers.GetPlayerController()
 
     if not isValid(pc) then
-        log("PlayerController not ready")
         return
     end
-
-    log("PlayerController: " .. pc:GetFullName())
 
     local nativeHUD = pc:GetHUD()
 
     if not isValid(nativeHUD) then
-        log("Gameplay HUD not ready")
         return
     end
 
-    log("Native HUD: " .. nativeHUD:GetFullName())
-
     if not string.find(
         nativeHUD:GetFullName(),
-        "SN2WorldHUD",
-        1,
-        true
+        "SN2WorldHUD", 1, true
     ) then
-        log("Not a gameplay HUD; creation skipped")
         return
     end
 
@@ -99,6 +222,14 @@ local function createWidget(state)
         "/Script/UMG.TextBlock"
     )
 
+    local C_Border = findClass(
+        "/Script/UMG.Border"
+    )
+
+    local C_ProgressBar = findClass(
+        "/Script/UMG.ProgressBar"
+    )
+
     local library = findClass(
         "/Script/UMG.Default__WidgetBlueprintLibrary"
     )
@@ -106,20 +237,15 @@ local function createWidget(state)
     log("UMG classes resolved")
 
     widget = library:Create(
-        pc,
-        C_UserWidget,
-        pc
+        pc, C_UserWidget, pc
     )
 
     if not isValid(widget) then
         error("UserWidget creation failed")
     end
 
-    log("UserWidget created")
-
     local tree = StaticConstructObject(
-        C_WidgetTree,
-        widget
+        C_WidgetTree, widget
     )
 
     if not isValid(tree) then
@@ -128,11 +254,8 @@ local function createWidget(state)
 
     widget.WidgetTree = tree
 
-    log("WidgetTree created")
-
     local canvas = StaticConstructObject(
-        C_CanvasPanel,
-        tree
+        C_CanvasPanel, tree
     )
 
     if not isValid(canvas) then
@@ -141,82 +264,117 @@ local function createWidget(state)
 
     tree.RootWidget = canvas
 
-    log("CanvasPanel created")
-
-    local text = StaticConstructObject(
-        C_TextBlock,
-        tree
+    -- Translucent background.
+    local background = StaticConstructObject(
+        C_Border, tree
     )
 
-    if not isValid(text) then
-        error("TextBlock creation failed")
+    if not isValid(background) then
+        error("Background creation failed")
     end
 
-    log("TextBlock created")
-    countdownText = text
+    background:SetBrushColor(CONFIG.background)
+    background:SetVisibility(3)
 
-    text:SetColorAndOpacity({
-        SpecifiedColor = {
-            R = 0.4,
-            G = 0.9,
-            B = 1.0,
-            A = 1.0
-        },
-        ColorUseRule = 0
-    })
+    local backgroundSlot = addToCanvas(
+        canvas,
+        background,
+        CONFIG.x,
+        CONFIG.y,
+        CONFIG.width,
+        CONFIG.height
+    )
 
-    text:SetShadowOffset({
-        X = 2,
-        Y = 2
-    })
+    backgroundSlot:SetZOrder(0)
 
-    text:SetShadowColorAndOpacity({
-        R = 0,
-        G = 0,
-        B = 0,
-        A = 1
-    })
+    log("Background created")
 
-    local slot = canvas:AddChildToCanvas(text)
+    -- Title.
+    createText(
+        C_TextBlock, tree, canvas,
+        "LEVIATHAN HARP",
+        CONFIG.x + 12,
+        CONFIG.y + 6,
+        CONFIG.width - 24,
+        22,
+        12,
+        CONFIG.titleColor
+    )
 
-    if not isValid(slot) then
-        error("Canvas slot creation failed")
+    log("Title created")
+
+    -- Large countdown.
+    countdownText = createText(
+        C_TextBlock, tree, canvas,
+        "",
+        CONFIG.x + 12,
+        CONFIG.y + 26,
+        CONFIG.width - 24,
+        40,
+        28,
+        CONFIG.normalColor
+    )
+
+    log("Countdown text created")
+
+    -- Native UMG progress bar.
+    progressBar = StaticConstructObject(
+        C_ProgressBar, tree
+    )
+
+    if not isValid(progressBar) then
+        error("ProgressBar creation failed")
     end
 
-    slot:SetAnchors({
-        Minimum = { X = 0, Y = 0 },
-        Maximum = { X = 0, Y = 0 }
-    })
+    progressBar:SetPercent(0)
+    progressBar:SetIsMarquee(false)
+    progressBar:SetVisibility(3)
 
-    slot:SetAlignment({
-        X = 0,
-        Y = 0
-    })
+    progressBar:SetFillColorAndOpacity(
+        CONFIG.normalColor
+    )
 
-    slot:SetPosition({
-        X = 40,
-        Y = 100
-    })
+    addToCanvas(
+        canvas,
+        progressBar,
+        CONFIG.x + 12,
+        CONFIG.y + 68,
+        CONFIG.width - 24,
+        8
+    )
 
-    slot:SetAutoSize(true)
+    log("Progress bar created")
 
-    log("TextBlock configured")
+    -- Status description.
+    statusText = createText(
+        C_TextBlock, tree, canvas,
+        "",
+        CONFIG.x + 12,
+        CONFIG.y + 82,
+        CONFIG.width - 24,
+        22,
+        11,
+        CONFIG.normalColor
+    )
 
-    -- HitTestInvisible: neither the widget nor
-    -- its children should intercept mouse input.
+    log("Status text created")
+
+    -- Do not intercept gameplay input.
     widget:SetVisibility(3)
 
     widget:AddToViewport(1000)
 
     widgetWorld = state.worldName
 
-    log("HUD widget added to viewport")
+    log("Styled HUD added to viewport")
 end
 
+local function updateCountdown(state)
+    if not isValid(countdownText)
+        or not isValid(statusText)
+        or not isValid(progressBar) then
 
-local function updateCountdownText(state)
-    if not isValid(countdownText) then
-        return
+        error("HUD child widget unavailable")
     end
 
     local seconds = math.max(
@@ -224,63 +382,63 @@ local function updateCountdownText(state)
     )
 
     local formatted = string.format(
-        "LEVIATHAN HARP  %02d:%02d",
+        "%02d:%02d",
         math.floor(seconds / 60),
         seconds % 60
     )
 
-    countdownText:SetText(FText(formatted))
-
     local color
+    local status
 
-    if state.remaining <= 60 then
-        -- Critical: red
-        color = {
-            R = 1.0, G = 0.2,
-            B = 0.2, A = 1.0
-        }
+    if state.remaining <= CONFIG.criticalSeconds then
 
-    elseif state.remaining <= 120 then
-        -- Warning: yellow
-        color = {
-            R = 1.0, G = 0.8,
-            B = 0.1, A = 1.0
-        }
+        color = CONFIG.criticalColor
+        status = "EXPIRING IMMINENTLY"
+
+    elseif state.remaining <= CONFIG.warningSeconds then
+
+        color = CONFIG.warningColor
+        status = "EXPIRING SOON"
 
     else
-        -- Normal: cyan
-        color = {
-            R = 0.4, G = 0.9,
-            B = 1.0, A = 1.0
-        }
+
+        color = CONFIG.normalColor
+        status = "COLLECTORS PACIFIED"
+
     end
 
-    countdownText:SetColorAndOpacity({
-        SpecifiedColor = color,
-        ColorUseRule = 0
-    })
+    countdownText:SetText(FText(formatted))
+    setTextColor(countdownText, color)
+
+    statusText:SetText(FText(status))
+    setTextColor(statusText, color)
+
+    local percent = math.max(
+        0, math.min(1, state.normalized)
+    )
+
+    progressBar:SetPercent(percent)
+    progressBar:SetFillColorAndOpacity(color)
 end
 
 local function update()
     local state = stateProvider
         and stateProvider() or nil
 
-    -- Fail closed: no visible UI before activation,
-    -- during loading, after expiration or on errors.
+    -- Spoiler protection: never display the HUD
+    -- unless a valid harp countdown is active.
     if not shouldShow(state) then
         destroyWidget()
         failedWorld = nil
         return
     end
 
-    -- Never reuse a widget across different worlds.
     if widgetWorld ~= nil
         and widgetWorld ~= state.worldName then
 
         destroyWidget()
     end
 
-    -- Avoid repeatedly attempting a failed creation.
     if failedWorld == state.worldName then
         return
     end
@@ -291,7 +449,7 @@ local function update()
     end
 
     if isValid(widget) then
-        updateCountdownText(state)
+        updateCountdown(state)
     end
 end
 
@@ -310,7 +468,8 @@ local function safeUpdate()
         local state = stateProvider
             and stateProvider() or nil
 
-        failedWorld = state and state.worldName or nil
+        failedWorld =
+            state and state.worldName or nil
 
         local cleanupOK, cleanupError =
             pcall(destroyWidget)
@@ -332,12 +491,15 @@ function HUD.initialize(provider)
     stateProvider = provider
     initialized = true
 
-    LoopInGameThreadWithDelay(1000, function()
-        safeUpdate()
-        return false
-    end)
+    LoopInGameThreadWithDelay(
+        CONFIG.pollIntervalMs,
+        function()
+            safeUpdate()
+            return false
+        end
+    )
 
-    log("UMG prototype initialized")
+    log("Phase 4D - Styled HUD initialized")
     log("Waiting for an active harp")
 end
 

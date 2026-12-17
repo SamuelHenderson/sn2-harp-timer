@@ -1,6 +1,6 @@
 
 local MOD_NAME = "SN2 Harp Timer"
-local VERSION = "0.1.0-dev-phase4b2"
+local VERSION = "0.1.0-dev-phase4d"
 
 -- Configuration
 local CONFIG = {
