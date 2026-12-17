@@ -1,6 +1,6 @@
 
 local MOD_NAME = "SN2 Harp Timer"
-local VERSION = "0.1.0-dev-phase3"
+local VERSION = "0.1.0-dev-phase4b2"
 
 -- Configuration
 local CONFIG = {
@@ -329,3 +329,16 @@ else
     log("Monitoring started using LoopAsync fallback")
 end
 
+-- Phase 4B: Experimental Canvas HUD integration.
+local hudOK, hudError = pcall(function()
+    local HUD = require("hud")
+
+    HUD.initialize(function()
+        return state
+    end)
+end)
+
+if not hudOK then
+    log("HUD initialization failed: "
+        .. tostring(hudError))
+end
