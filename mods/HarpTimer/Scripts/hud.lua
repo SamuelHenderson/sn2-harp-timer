@@ -7,6 +7,7 @@ local stateProvider = nil
 local initialized = false
 
 local widget = nil
+local countdownText = nil
 local widgetWorld = nil
 local lastError = nil
 local failedWorld = nil
@@ -39,6 +40,7 @@ local function destroyWidget()
     end
 
     widget = nil
+    countdownText = nil
     widgetWorld = nil
 end
 
@@ -151,8 +153,7 @@ local function createWidget(state)
     end
 
     log("TextBlock created")
-
-    text:SetText(FText("HARP HUD TEST"))
+    countdownText = text
 
     text:SetColorAndOpacity({
         SpecifiedColor = {
@@ -183,17 +184,17 @@ local function createWidget(state)
     end
 
     slot:SetAnchors({
-        Minimum = { X = 1, Y = 0 },
-        Maximum = { X = 1, Y = 0 }
+        Minimum = { X = 0, Y = 0 },
+        Maximum = { X = 0, Y = 0 }
     })
 
     slot:SetAlignment({
-        X = 1,
+        X = 0,
         Y = 0
     })
 
     slot:SetPosition({
-        X = -40,
+        X = 40,
         Y = 100
     })
 
@@ -210,6 +211,54 @@ local function createWidget(state)
     widgetWorld = state.worldName
 
     log("HUD widget added to viewport")
+end
+
+
+local function updateCountdownText(state)
+    if not isValid(countdownText) then
+        return
+    end
+
+    local seconds = math.max(
+        0, math.ceil(state.remaining)
+    )
+
+    local formatted = string.format(
+        "LEVIATHAN HARP  %02d:%02d",
+        math.floor(seconds / 60),
+        seconds % 60
+    )
+
+    countdownText:SetText(FText(formatted))
+
+    local color
+
+    if state.remaining <= 60 then
+        -- Critical: red
+        color = {
+            R = 1.0, G = 0.2,
+            B = 0.2, A = 1.0
+        }
+
+    elseif state.remaining <= 120 then
+        -- Warning: yellow
+        color = {
+            R = 1.0, G = 0.8,
+            B = 0.1, A = 1.0
+        }
+
+    else
+        -- Normal: cyan
+        color = {
+            R = 0.4, G = 0.9,
+            B = 1.0, A = 1.0
+        }
+    end
+
+    countdownText:SetColorAndOpacity({
+        SpecifiedColor = color,
+        ColorUseRule = 0
+    })
 end
 
 local function update()
@@ -239,6 +288,10 @@ local function update()
     if not isValid(widget) then
         widget = nil
         createWidget(state)
+    end
+
+    if isValid(widget) then
+        updateCountdownText(state)
     end
 end
 
