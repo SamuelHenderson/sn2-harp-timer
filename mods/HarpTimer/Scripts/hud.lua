@@ -10,7 +10,7 @@ local CONFIG = {
     width = 240,
     height = 112,
 
-    pollIntervalMs = 1000,
+    pollIntervalMs = 250,
 
     warningSeconds = 120,
     criticalSeconds = 60,
@@ -46,6 +46,22 @@ local initialized = false
 
 local widget = nil
 local widgetWorld = nil
+
+local widgetVisible = false
+local lastVisibilityReason = nil
+
+local VISIBILITY = {
+    Collapsed = 1,
+    HitTestInvisible = 3
+}
+
+local UI_LAYER = {
+    HUD = 1,
+    Modal = 3,
+    AboveModal = 4,
+    PauseScreen = 5,
+    AbovePauseScreen = 6
+}
 
 local countdownText = nil
 local statusText = nil
@@ -90,6 +106,8 @@ local function destroyWidget()
 
     widget = nil
     widgetWorld = nil
+    widgetVisible = false
+    lastVisibilityReason = nil
     countdownText = nil
     statusText = nil
     progressBar = nil
@@ -101,6 +119,104 @@ local function shouldShow(state)
         and state.active == true
         and state.remaining > 0
         and state.lastError == nil
+end
+
+local function getGameplayVisibility()
+    local pc = UEHelpers.GetPlayerController()
+
+    if not isValid(pc) then
+        return false, "PlayerController unavailable"
+    end
+
+    local nativeHUD = pc:GetHUD()
+
+    if not isValid(nativeHUD) then
+        return false, "Native HUD unavailable"
+    end
+
+    if not string.find(
+        nativeHUD:GetFullName(),
+        "SN2WorldHUD", 1, true
+    ) then
+        return false, "Not in gameplay"
+    end
+
+    -- Respect Unreal's native HUD visibility.
+    if nativeHUD.bShowHUD == false then
+        return false, "Native HUD disabled"
+    end
+
+    -- Detect PDA visibility using the native ViewModel.
+    local pda = nativeHUD.PdaViewModel
+
+    if isValid(pda) and pda.IsActive == true then
+        return false, "PDA open"
+    end
+
+    -- Retrieve the game's window manager.
+    local statics = findClass(
+        "/Script/Subnautica2.Default__SN2Statics"
+    )
+
+    local wm = statics:GetWindowManager(pc)
+
+    if not isValid(wm) then
+        return false, "WindowManager unavailable"
+    end
+
+    if wm:IsHidden() then
+        return false, "WindowManager hidden"
+    end
+
+    if wm:HasWidgetOnLayer(UI_LAYER.PauseScreen) then
+        return false, "Pause menu open"
+    end
+
+    if wm:HasWidgetOnLayer(UI_LAYER.AbovePauseScreen) then
+        return false, "Pause submenu open"
+    end
+
+    -- Detect a paused world as an additional safeguard.
+    local gameplayStatics = findClass(
+        "/Script/Engine.Default__GameplayStatics"
+    )
+
+    if gameplayStatics:IsGamePaused(pc) then
+        return false, "Game paused"
+    end
+
+    return true, "Gameplay active"
+end
+
+local function setWidgetVisible(visible, reason)
+    if lastVisibilityReason ~= reason then
+        lastVisibilityReason = reason
+
+        log("Visibility: "
+            .. (visible and "VISIBLE" or "HIDDEN")
+            .. " | " .. tostring(reason))
+    end
+
+    if not isValid(widget) then
+        widgetVisible = false
+        return
+    end
+
+    if widgetVisible == visible then
+        return
+    end
+
+    if visible then
+        widget:SetVisibility(
+            VISIBILITY.HitTestInvisible
+        )
+    else
+        widget:SetVisibility(
+            VISIBILITY.Collapsed
+        )
+    end
+
+    widgetVisible = visible
 end
 
 -- Position a child relative to its parent canvas.
@@ -359,14 +475,12 @@ local function createWidget(state)
 
     log("Status text created")
 
-    -- Do not intercept gameplay input.
-    widget:SetVisibility(3)
-
+    -- Start hidden until all visibility checks pass.
+    widget:SetVisibility(VISIBILITY.Collapsed)
     widget:AddToViewport(1000)
 
     widgetWorld = state.worldName
-
-    log("Styled HUD added to viewport")
+    widgetVisible = false
 end
 
 local function updateCountdown(state)
@@ -425,14 +539,14 @@ local function update()
     local state = stateProvider
         and stateProvider() or nil
 
-    -- Spoiler protection: never display the HUD
-    -- unless a valid harp countdown is active.
+    -- Spoiler protection and countdown lifecycle.
     if not shouldShow(state) then
         destroyWidget()
         failedWorld = nil
         return
     end
 
+    -- Never retain a widget across worlds.
     if widgetWorld ~= nil
         and widgetWorld ~= state.worldName then
 
@@ -443,6 +557,15 @@ local function update()
         return
     end
 
+    -- Check native gameplay visibility.
+    local visible, reason = getGameplayVisibility()
+
+    if not visible then
+        setWidgetVisible(false, reason)
+        return
+    end
+
+    -- Only construct our widget when it can be shown.
     if not isValid(widget) then
         widget = nil
         createWidget(state)
@@ -450,6 +573,7 @@ local function update()
 
     if isValid(widget) then
         updateCountdown(state)
+        setWidgetVisible(true, reason)
     end
 end
 
@@ -499,7 +623,7 @@ function HUD.initialize(provider)
         end
     )
 
-    log("Phase 4D - Styled HUD initialized")
+    log("Phase 4E.1 - HUD visibility initialized")
     log("Waiting for an active harp")
 end
 
