@@ -7,7 +7,7 @@ local CONFIG = {
     pollIntervalMs = 1000,
     warningSeconds = 120,
     criticalSeconds = 60,
-    verboseLogging = true
+    verboseLogging = false
 }
 
 -- Current monitoring state.
@@ -50,7 +50,7 @@ if configOK then
     end
 else
     loadedConfig, configInfo = nil, nil
-    CONFIG.verboseLogging = true
+    CONFIG.verboseLogging = false
     log("Configuration loader unavailable; using Phase 4 defaults: "
         .. tostring(configError))
 end

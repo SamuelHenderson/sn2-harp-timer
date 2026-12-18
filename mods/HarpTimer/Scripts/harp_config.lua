@@ -47,8 +47,8 @@ local schema = {
         ToggleVerboseLogging = {"Ctrl+F11", hotkey}
     },
     Logging = {
-        Verbose = {true, bool},
-        LogVisibilityChanges = {true, bool},
+        Verbose = {false, bool},
+        LogVisibilityChanges = {false, bool},
         LogReplenishment = {true, bool}
     }
 }
