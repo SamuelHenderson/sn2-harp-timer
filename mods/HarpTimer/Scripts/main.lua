@@ -1,6 +1,6 @@
 
 local MOD_NAME = "SN2 Harp Timer"
-local VERSION = "0.1.0-dev-phase4e1"
+local VERSION = "0.1.0-dev-phase5a"
 
 -- Configuration
 local CONFIG = {
@@ -29,6 +29,30 @@ local state = {
 local function log(message)
     print("[" .. MOD_NAME .. "] "
         .. tostring(message) .. "\n")
+end
+
+-- Phase 5A: load configuration before any timers or keybinds are registered.
+-- Only startup verbose logging is applied in this phase. Keep the tested
+-- native monitor, HUD, threshold and hotkey behaviour unchanged.
+local loadedConfig, configInfo, configModule
+
+local configOK, configError = pcall(function()
+    configModule = require("harp_config")
+    loadedConfig, configInfo = configModule.load()
+    CONFIG.verboseLogging = loadedConfig.Logging.Verbose
+end)
+
+if configOK then
+    log("Configuration source: " .. configInfo.source)
+    log("Configuration path: " .. tostring(configInfo.path))
+    for _, warning in ipairs(configInfo.warnings) do
+        log("Configuration warning: " .. warning)
+    end
+else
+    loadedConfig, configInfo = nil, nil
+    CONFIG.verboseLogging = true
+    log("Configuration loader unavailable; using Phase 4 defaults: "
+        .. tostring(configError))
 end
 
 local function formatTime(seconds)
@@ -267,6 +291,14 @@ local function printDiagnostics()
         .. tostring(state.criticalIssued))
     log("Verbose logging: "
         .. tostring(CONFIG.verboseLogging))
+    if loadedConfig then
+        log("Configuration source: " .. configInfo.source)
+        log("Configuration path: " .. tostring(configInfo.path))
+        log("Loaded settings (Phase 5A: only Logging.Verbose applied):")
+        for _, line in ipairs(configModule.describe(loadedConfig)) do
+            log("  " .. line)
+        end
+    end
     log("========================================")
 end
 
@@ -291,7 +323,7 @@ RegisterKeyBind(Key.F11, {ModifierKey.CONTROL}, function()
 end)
 
 log("Version " .. VERSION .. " loaded")
-log("Phase 3 - Automatic countdown monitoring")
+log("Phase 5A - External configuration loader")
 log("Press Ctrl+F10 for diagnostics")
 log("Press Ctrl+F11 to toggle verbose logging")
 
@@ -329,7 +361,7 @@ else
     log("Monitoring started using LoopAsync fallback")
 end
 
--- Phase 4B: Experimental Canvas HUD integration.
+-- Validated Phase 4 HUD integration.
 local hudOK, hudError = pcall(function()
     local HUD = require("hud")
 
