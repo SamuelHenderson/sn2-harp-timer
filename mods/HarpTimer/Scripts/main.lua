@@ -1,6 +1,6 @@
 
 local MOD_NAME = "SN2 Harp Timer"
-local VERSION = "0.1.0-dev-phase5a"
+local VERSION = "0.1.0-dev-phase5b"
 
 -- Configuration
 local CONFIG = {
@@ -32,8 +32,8 @@ local function log(message)
 end
 
 -- Phase 5A: load configuration before any timers or keybinds are registered.
--- Only startup verbose logging is applied in this phase. Keep the tested
--- native monitor, HUD, threshold and hotkey behaviour unchanged.
+-- Phase 5B also passes validated HUD settings to the HUD module.
+-- Warning thresholds and hotkeys remain unchanged until Phase 5C.
 local loadedConfig, configInfo, configModule
 
 local configOK, configError = pcall(function()
@@ -51,7 +51,7 @@ if configOK then
 else
     loadedConfig, configInfo = nil, nil
     CONFIG.verboseLogging = false
-    log("Configuration loader unavailable; using Phase 4 defaults: "
+    log("Configuration loader unavailable; using built-in defaults: "
         .. tostring(configError))
 end
 
@@ -294,7 +294,7 @@ local function printDiagnostics()
     if loadedConfig then
         log("Configuration source: " .. configInfo.source)
         log("Configuration path: " .. tostring(configInfo.path))
-        log("Loaded settings (Phase 5A: only Logging.Verbose applied):")
+        log("Loaded settings (Phase 5B: HUD and Logging.Verbose applied):")
         for _, line in ipairs(configModule.describe(loadedConfig)) do
             log("  " .. line)
         end
@@ -323,7 +323,7 @@ RegisterKeyBind(Key.F11, {ModifierKey.CONTROL}, function()
 end)
 
 log("Version " .. VERSION .. " loaded")
-log("Phase 5A - External configuration loader")
+log("Phase 5B - Configurable HUD")
 log("Press Ctrl+F10 for diagnostics")
 log("Press Ctrl+F11 to toggle verbose logging")
 
@@ -367,7 +367,7 @@ local hudOK, hudError = pcall(function()
 
     HUD.initialize(function()
         return state
-    end)
+    end, loadedConfig and loadedConfig.HUD or nil)
 end)
 
 if not hudOK then

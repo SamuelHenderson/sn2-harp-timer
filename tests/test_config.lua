@@ -122,7 +122,7 @@ test("Main startup uses configured verbose and retains native timer/hotkeys", fu
     local printed, timers, bindings = {}, {}, {}
     local originalPrint, originalLoad = print, C.load
     C.load = function()
-        local c = C.parse("[Logging]\nVerbose=true")
+        local c = C.parse("[Logging]\nVerbose=true\n[HUD]\nPositionX=123\nEnabled=false")
         return c,{source="test",path="test.ini",warnings={}}
     end
     print = function(s) printed[#printed+1] = s end
@@ -132,10 +132,16 @@ test("Main startup uses configured verbose and retains native timer/hotkeys", fu
     ExecuteInGameThread = function(callback) callback() end
     LoopInGameThreadWithDelay = function(ms,fn) timers[ms] = fn end
     FindAllOf = function() return {} end
-    package.loaded.hud = {initialize=function(provider) assert(type(provider)=="function") end}
+    local forwardedProvider, forwardedHUD
+    package.loaded.hud = {initialize=function(provider, settings)
+        forwardedProvider, forwardedHUD = provider, settings
+    end}
     local ok,err = pcall(function()
         dofile("mods/HarpTimer/Scripts/main.lua")
         assert(timers[1000] and bindings[10] and bindings[11])
+        assert(type(forwardedProvider)=="function")
+        equal(forwardedHUD.PositionX,123)
+        equal(forwardedHUD.Enabled,false)
         bindings[10]()
         assert(table.concat(printed):find("Verbose logging: true",1,true))
         bindings[11]()

@@ -2,14 +2,10 @@
 local HUD = {}
 
 local UEHelpers = require("UEHelpers")
+local Layout = require("hud_layout")
 
--- HUD appearance and positioning.
+-- Fixed rendering and monitoring constants.
 local CONFIG = {
-    x = 40,
-    y = 100,
-    width = 240,
-    height = 112,
-
     pollIntervalMs = 250,
 
     warningSeconds = 120,
@@ -17,7 +13,7 @@ local CONFIG = {
 
     background = {
         R = 0.02, G = 0.06,
-        B = 0.09, A = 0.80
+        B = 0.09
     },
 
     normalColor = {
@@ -41,6 +37,7 @@ local CONFIG = {
     }
 }
 
+local layout = nil
 local stateProvider = nil
 local initialized = false
 
@@ -342,9 +339,10 @@ local function createWidget(state)
         "/Script/UMG.Border"
     )
 
-    local C_ProgressBar = findClass(
-        "/Script/UMG.ProgressBar"
-    )
+    local C_ProgressBar
+    if layout.progress then
+        C_ProgressBar = findClass("/Script/UMG.ProgressBar")
+    end
 
     local library = findClass(
         "/Script/UMG.Default__WidgetBlueprintLibrary"
@@ -389,91 +387,79 @@ local function createWidget(state)
         error("Background creation failed")
     end
 
-    background:SetBrushColor(CONFIG.background)
+    background:SetBrushColor({
+        R = CONFIG.background.R, G = CONFIG.background.G,
+        B = CONFIG.background.B, A = layout.opacity
+    })
     background:SetVisibility(3)
 
     local backgroundSlot = addToCanvas(
         canvas,
         background,
-        CONFIG.x,
-        CONFIG.y,
-        CONFIG.width,
-        CONFIG.height
+        layout.background.x,
+        layout.background.y,
+        layout.background.width,
+        layout.background.height
     )
 
     backgroundSlot:SetZOrder(0)
 
     log("Background created")
 
-    -- Title.
-    createText(
-        C_TextBlock, tree, canvas,
-        "LEVIATHAN HARP",
-        CONFIG.x + 12,
-        CONFIG.y + 6,
-        CONFIG.width - 24,
-        22,
-        12,
-        CONFIG.titleColor
-    )
+    -- Optional rows are not constructed when disabled.
+    if layout.title then
+        local r = layout.title
+        createText(
+            C_TextBlock, tree, canvas,
+            "LEVIATHAN HARP",
+            r.x, r.y, r.width, r.height,
+            r.fontSize, CONFIG.titleColor
+        )
+        log("Title created")
+    end
 
-    log("Title created")
-
-    -- Large countdown.
+    -- The countdown is always present when the HUD is enabled.
+    local r = layout.countdown
     countdownText = createText(
         C_TextBlock, tree, canvas,
         "",
-        CONFIG.x + 12,
-        CONFIG.y + 26,
-        CONFIG.width - 24,
-        40,
-        28,
-        CONFIG.normalColor
+        r.x, r.y, r.width, r.height,
+        r.fontSize, CONFIG.normalColor
     )
-
     log("Countdown text created")
 
-    -- Native UMG progress bar.
-    progressBar = StaticConstructObject(
-        C_ProgressBar, tree
-    )
+    if layout.progress then
+        progressBar = StaticConstructObject(
+            C_ProgressBar, tree
+        )
 
-    if not isValid(progressBar) then
-        error("ProgressBar creation failed")
+        if not isValid(progressBar) then
+            error("ProgressBar creation failed")
+        end
+
+        progressBar:SetPercent(0)
+        progressBar:SetIsMarquee(false)
+        progressBar:SetVisibility(3)
+        progressBar:SetFillColorAndOpacity(CONFIG.normalColor)
+
+        local r = layout.progress
+        addToCanvas(
+            canvas, progressBar,
+            r.x, r.y, r.width, r.height
+        )
+        log("Progress bar created")
     end
 
-    progressBar:SetPercent(0)
-    progressBar:SetIsMarquee(false)
-    progressBar:SetVisibility(3)
-
-    progressBar:SetFillColorAndOpacity(
-        CONFIG.normalColor
-    )
-
-    addToCanvas(
-        canvas,
-        progressBar,
-        CONFIG.x + 12,
-        CONFIG.y + 68,
-        CONFIG.width - 24,
-        8
-    )
-
-    log("Progress bar created")
-
-    -- Status description.
-    statusText = createText(
-        C_TextBlock, tree, canvas,
-        "",
-        CONFIG.x + 12,
-        CONFIG.y + 82,
-        CONFIG.width - 24,
-        22,
-        11,
-        CONFIG.normalColor
-    )
-
-    log("Status text created")
+    if layout.status then
+        local r = layout.status
+        statusText = createText(
+            C_TextBlock, tree, canvas,
+            "",
+            r.x, r.y, r.width, r.height,
+            r.fontSize, CONFIG.normalColor
+        )
+        log("Status text created")
+    end
 
     -- Start hidden until all visibility checks pass.
     widget:SetVisibility(VISIBILITY.Collapsed)
@@ -485,8 +471,8 @@ end
 
 local function updateCountdown(state)
     if not isValid(countdownText)
-        or not isValid(statusText)
-        or not isValid(progressBar) then
+        or (layout.status and not isValid(statusText))
+        or (layout.progress and not isValid(progressBar)) then
 
         error("HUD child widget unavailable")
     end
@@ -524,15 +510,18 @@ local function updateCountdown(state)
     countdownText:SetText(FText(formatted))
     setTextColor(countdownText, color)
 
-    statusText:SetText(FText(status))
-    setTextColor(statusText, color)
+    if layout.status then
+        statusText:SetText(FText(status))
+        setTextColor(statusText, color)
+    end
 
-    local percent = math.max(
-        0, math.min(1, state.normalized)
-    )
-
-    progressBar:SetPercent(percent)
-    progressBar:SetFillColorAndOpacity(color)
+    if layout.progress then
+        local percent = math.max(
+            0, math.min(1, state.normalized)
+        )
+        progressBar:SetPercent(percent)
+        progressBar:SetFillColorAndOpacity(color)
+    end
 end
 
 local function update()
@@ -607,13 +596,20 @@ local function safeUpdate()
     end
 end
 
-function HUD.initialize(provider)
+function HUD.initialize(provider, settings)
     if initialized then
         return
     end
 
+    layout = Layout.build(settings)
     stateProvider = provider
     initialized = true
+
+    -- Monitoring in main.lua is independent of HUD polling.
+    if not layout.enabled then
+        log("HUD disabled by configuration")
+        return
+    end
 
     LoopInGameThreadWithDelay(
         CONFIG.pollIntervalMs,
@@ -623,7 +619,7 @@ function HUD.initialize(provider)
         end
     )
 
-    log("Phase 4E.1 - HUD visibility initialized")
+    log("Phase 5B - Configurable HUD initialized")
     log("Waiting for an active harp")
 end
 
