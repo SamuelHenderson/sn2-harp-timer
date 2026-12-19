@@ -104,7 +104,7 @@ end)
 
 -- A small mock of the already validated UE4SS/UMG calls. Unexpected
 -- method names fail instead of being silently accepted.
-local function mockHUD(c, initialState)
+local function mockHUD(c, initialState, thresholds)
     local m={objects={}, logs={}, classes={}, viewport={}, polls=0}
     local function new(kind)
         local o={kind=kind, valid=true, Font={Size=0}, children={}}
@@ -173,8 +173,8 @@ local function mockHUD(c, initialState)
     print=function(s) m.logs[#m.logs+1]=s end
     package.loaded.hud=nil
     local H=require("hud")
-    H.initialize(function() return m.state end,c)
-    H.initialize(function() return m.state end,c) -- no duplicate timers
+    H.initialize(function() return m.state end,c,thresholds)
+    H.initialize(function() return m.state end,c,thresholds) -- no duplicate timers
     print=prevPrint
     function m.run()
         assert(m.tick,"HUD timer missing")
@@ -249,5 +249,29 @@ test("Spoiler protection and menu visibility unchanged with custom layout",funct
     m.state.active=true; m.run(); equal(#m.viewport,2)
     m.state.worldName="other"; m.run(); equal(m.viewport[2].removed,true); equal(#m.viewport,3)
     m.state.worldAvailable=false; m.run(); equal(m.viewport[3].removed,true)
+end)
+test("Custom warning thresholds drive HUD text, status and progress colours",function()
+    local Status=require("harp_status")
+    local m=mockHUD(settings(),nil,Status.thresholds({WarningSeconds=180,CriticalSeconds=90}))
+    local cases={
+        {180.01,"COLLECTORS PACIFIED",0.4,0.9,1.0},
+        {180,"EXPIRING SOON",1.0,0.8,0.1},
+        {90.01,"EXPIRING SOON",1.0,0.8,0.1},
+        {90,"EXPIRING IMMINENTLY",1.0,0.2,0.2},
+        {60,"EXPIRING IMMINENTLY",1.0,0.2,0.2},
+        {181,"COLLECTORS PACIFIED",0.4,0.9,1.0}
+    }
+    for _,case in ipairs(cases) do
+        m.state.remaining=case[1]; m.state.normalized=case[1]/600
+        m.run()
+        local texts=m.find("TextBlock")
+        local bar=m.find("ProgressBar")[1]
+        equal(texts[3].text,case[2])
+        for _,color in ipairs({texts[2].color,texts[3].color,bar.color}) do
+            near(color.R,case[3]); near(color.G,case[4]); near(color.B,case[5])
+        end
+        near(bar.percent,case[1]/600)
+    end
+    equal(#m.viewport,1)
 end)
 print(string.format("%d HUD layout and mocked-widget tests passed",passed))

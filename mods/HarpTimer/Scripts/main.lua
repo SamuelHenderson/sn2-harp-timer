@@ -1,12 +1,12 @@
 
 local MOD_NAME = "SN2 Harp Timer"
-local VERSION = "0.1.0-dev-phase5b"
+local VERSION = "0.1.0-dev-phase5c"
+
+local Status = require("harp_status")
 
 -- Configuration
 local CONFIG = {
     pollIntervalMs = 1000,
-    warningSeconds = 120,
-    criticalSeconds = 60,
     verboseLogging = false
 }
 
@@ -31,9 +31,7 @@ local function log(message)
         .. tostring(message) .. "\n")
 end
 
--- Phase 5A: load configuration before any timers or keybinds are registered.
--- Phase 5B also passes validated HUD settings to the HUD module.
--- Warning thresholds and hotkeys remain unchanged until Phase 5C.
+-- Load configuration before registering timers or hotkeys.
 local loadedConfig, configInfo, configModule
 
 local configOK, configError = pcall(function()
@@ -53,6 +51,33 @@ else
     CONFIG.verboseLogging = false
     log("Configuration loader unavailable; using built-in defaults: "
         .. tostring(configError))
+end
+
+local thresholds = Status.thresholds(loadedConfig and loadedConfig.Warnings)
+local defaultHotkeys = {
+    Diagnostics = "Ctrl+F10",
+    ToggleVerboseLogging = "Ctrl+F11"
+}
+local hotkeys = loadedConfig and loadedConfig.Hotkeys or defaultHotkeys
+local registeredHotkeys = {}
+
+-- UE4SS exposes Key.F10 etc.; use the validated function key name
+-- as the table index. Check both keys before registering either.
+local function resolveKey(label)
+    local ok, value = pcall(function()
+        local name = label:match("^Ctrl%+(F%d+)$")
+        return name and Key[name] or nil
+    end)
+    if ok then return value end
+end
+
+local diagnosticKey = resolveKey(hotkeys.Diagnostics)
+local verboseKey = resolveKey(hotkeys.ToggleVerboseLogging)
+if diagnosticKey == nil or verboseKey == nil or diagnosticKey == verboseKey then
+    log("Configured hotkeys unavailable in UE4SS; trying defaults")
+    hotkeys = defaultHotkeys
+    diagnosticKey = resolveKey(hotkeys.Diagnostics)
+    verboseKey = resolveKey(hotkeys.ToggleVerboseLogging)
 end
 
 local function formatTime(seconds)
@@ -134,13 +159,8 @@ local function getStatus()
         return "NO WORLD"
     elseif not state.active then
         return "INACTIVE"
-    elseif state.remaining <= CONFIG.criticalSeconds then
-        return "CRITICAL"
-    elseif state.remaining <= CONFIG.warningSeconds then
-        return "WARNING"
-    else
-        return "ACTIVE"
     end
+    return Status.classify(state.remaining, thresholds)
 end
 
 local function updateCountdown(snapshot)
@@ -206,7 +226,8 @@ local function updateCountdown(snapshot)
         math.max(0, math.min(1, snapshot.normalized))
 
     -- Issue each warning only once per activation.
-    if state.remaining <= CONFIG.criticalSeconds then
+    local severity = Status.classify(state.remaining, thresholds)
+    if severity == "CRITICAL" then
         if not state.criticalIssued then
             state.criticalIssued = true
             state.warningIssued = true
@@ -215,7 +236,7 @@ local function updateCountdown(snapshot)
                 .. formatTime(state.remaining))
         end
 
-    elseif state.remaining <= CONFIG.warningSeconds then
+    elseif severity == "WARNING" then
         if not state.warningIssued then
             state.warningIssued = true
 
@@ -291,10 +312,14 @@ local function printDiagnostics()
         .. tostring(state.criticalIssued))
     log("Verbose logging: "
         .. tostring(CONFIG.verboseLogging))
+    log("Effective warning seconds: " .. thresholds.warningSeconds)
+    log("Effective critical seconds: " .. thresholds.criticalSeconds)
+    log("Diagnostics hotkey: " .. (registeredHotkeys.Diagnostics or "unavailable"))
+    log("Verbose toggle hotkey: " .. (registeredHotkeys.ToggleVerboseLogging or "unavailable"))
     if loadedConfig then
         log("Configuration source: " .. configInfo.source)
         log("Configuration path: " .. tostring(configInfo.path))
-        log("Loaded settings (Phase 5B: HUD and Logging.Verbose applied):")
+        log("Loaded settings (Phase 5C: HUD, Warnings, Hotkeys and Logging.Verbose applied):")
         for _, line in ipairs(configModule.describe(loadedConfig)) do
             log("  " .. line)
         end
@@ -302,30 +327,41 @@ local function printDiagnostics()
     log("========================================")
 end
 
--- Ctrl+F10: Manual diagnostic snapshot.
-RegisterKeyBind(Key.F10, {ModifierKey.CONTROL}, function()
-    ExecuteInGameThread(function()
-        printDiagnostics()
+-- A failed keybind must not prevent native monitoring or the HUD.
+-- Do not retry a registration that threw: it may have partly succeeded.
+local function registerHotkey(action, key, description, callback)
+    local label = hotkeys[action]
+    if key == nil or (diagnosticKey ~= nil and diagnosticKey == verboseKey) then
+        log("Hotkey unavailable: " .. label .. " for " .. description)
+        return
+    end
+
+    local ok, result = pcall(function()
+        return RegisterKeyBind(key, {ModifierKey.CONTROL}, function()
+            ExecuteInGameThread(callback)
+        end)
     end)
-end)
+    if not ok or result == false then
+        log("Hotkey registration failed: " .. label .. " for "
+            .. description .. ": " .. tostring(result))
+        return
+    end
 
--- Ctrl+F11: Toggle verbose countdown logging.
-RegisterKeyBind(Key.F11, {ModifierKey.CONTROL}, function()
-    ExecuteInGameThread(function()
-        CONFIG.verboseLogging =
-            not CONFIG.verboseLogging
-
-        state.lastDisplayedSecond = nil
-
-        log("Verbose logging: "
-            .. tostring(CONFIG.verboseLogging))
-    end)
-end)
+    registeredHotkeys[action] = label
+    log("Press " .. label .. " for " .. description)
+end
 
 log("Version " .. VERSION .. " loaded")
-log("Phase 5B - Configurable HUD")
-log("Press Ctrl+F10 for diagnostics")
-log("Press Ctrl+F11 to toggle verbose logging")
+log("Phase 5C - Configurable warnings and hotkeys")
+log("Warning thresholds: " .. thresholds.warningSeconds
+    .. "s warning, " .. thresholds.criticalSeconds .. "s critical")
+
+registerHotkey("Diagnostics", diagnosticKey, "diagnostics", printDiagnostics)
+registerHotkey("ToggleVerboseLogging", verboseKey, "verbose logging toggle", function()
+    CONFIG.verboseLogging = not CONFIG.verboseLogging
+    state.lastDisplayedSecond = nil
+    log("Verbose logging: " .. tostring(CONFIG.verboseLogging))
+end)
 
 -- Prefer the UE4SS v4 game-thread timer API.
 -- Retain compatibility with builds exposing only LoopAsync.
@@ -367,7 +403,7 @@ local hudOK, hudError = pcall(function()
 
     HUD.initialize(function()
         return state
-    end, loadedConfig and loadedConfig.HUD or nil)
+    end, loadedConfig and loadedConfig.HUD or nil, thresholds)
 end)
 
 if not hudOK then

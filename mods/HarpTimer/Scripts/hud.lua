@@ -3,13 +3,11 @@ local HUD = {}
 
 local UEHelpers = require("UEHelpers")
 local Layout = require("hud_layout")
+local Status = require("harp_status")
 
 -- Fixed rendering and monitoring constants.
 local CONFIG = {
     pollIntervalMs = 250,
-
-    warningSeconds = 120,
-    criticalSeconds = 60,
 
     background = {
         R = 0.02, G = 0.06,
@@ -38,6 +36,7 @@ local CONFIG = {
 }
 
 local layout = nil
+local thresholds = nil
 local stateProvider = nil
 local initialized = false
 
@@ -490,12 +489,13 @@ local function updateCountdown(state)
     local color
     local status
 
-    if state.remaining <= CONFIG.criticalSeconds then
+    local severity = Status.classify(state.remaining, thresholds)
+    if severity == "CRITICAL" then
 
         color = CONFIG.criticalColor
         status = "EXPIRING IMMINENTLY"
 
-    elseif state.remaining <= CONFIG.warningSeconds then
+    elseif severity == "WARNING" then
 
         color = CONFIG.warningColor
         status = "EXPIRING SOON"
@@ -596,12 +596,13 @@ local function safeUpdate()
     end
 end
 
-function HUD.initialize(provider, settings)
+function HUD.initialize(provider, settings, warningThresholds)
     if initialized then
         return
     end
 
     layout = Layout.build(settings)
+    thresholds = warningThresholds or Status.thresholds()
     stateProvider = provider
     initialized = true
 
@@ -619,7 +620,7 @@ function HUD.initialize(provider, settings)
         end
     )
 
-    log("Phase 5B - Configurable HUD initialized")
+    log("Phase 5C - Configurable HUD initialized")
     log("Waiting for an active harp")
 end
 
