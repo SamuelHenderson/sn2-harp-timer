@@ -37,6 +37,7 @@ local CONFIG = {
 
 local layout = nil
 local thresholds = nil
+local logVisibilityChanges = false
 local stateProvider = nil
 local initialized = false
 
@@ -188,9 +189,11 @@ local function setWidgetVisible(visible, reason)
     if lastVisibilityReason ~= reason then
         lastVisibilityReason = reason
 
-        log("Visibility: "
-            .. (visible and "VISIBLE" or "HIDDEN")
-            .. " | " .. tostring(reason))
+        if logVisibilityChanges then
+            log("Visibility: "
+                .. (visible and "VISIBLE" or "HIDDEN")
+                .. " | " .. tostring(reason))
+        end
     end
 
     if not isValid(widget) then
@@ -596,13 +599,14 @@ local function safeUpdate()
     end
 end
 
-function HUD.initialize(provider, settings, warningThresholds)
+function HUD.initialize(provider, settings, warningThresholds, visibilityLogging)
     if initialized then
         return
     end
 
     layout = Layout.build(settings)
     thresholds = warningThresholds or Status.thresholds()
+    logVisibilityChanges = visibilityLogging == true
     stateProvider = provider
     initialized = true
 
@@ -620,7 +624,7 @@ function HUD.initialize(provider, settings, warningThresholds)
         end
     )
 
-    log("Phase 5C - Configurable HUD initialized")
+    log("Phase 5D - Configurable HUD initialized")
     log("Waiting for an active harp")
 end
 

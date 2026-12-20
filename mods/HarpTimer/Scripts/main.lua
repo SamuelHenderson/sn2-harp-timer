@@ -1,13 +1,17 @@
 
 local MOD_NAME = "SN2 Harp Timer"
-local VERSION = "0.1.0-dev-phase5c"
+local VERSION = "0.1.0-dev-phase5d"
 
 local Status = require("harp_status")
 
 -- Configuration
 local CONFIG = {
     pollIntervalMs = 1000,
-    verboseLogging = false
+    verboseLogging = false,
+    logVisibilityChanges = false,
+    logReplenishment = true,
+    replenishmentToleranceSeconds = 0.25,
+    replenishmentQuietPolls = 3
 }
 
 -- Current monitoring state.
@@ -23,6 +27,9 @@ local state = {
     lastDisplayedSecond = nil,
     warningIssued = false,
     criticalIssued = false,
+    replenishFrom = nil,
+    replenishPeak = nil,
+    replenishQuiet = 0,
     lastError = nil
 }
 
@@ -38,6 +45,8 @@ local configOK, configError = pcall(function()
     configModule = require("harp_config")
     loadedConfig, configInfo = configModule.load()
     CONFIG.verboseLogging = loadedConfig.Logging.Verbose
+    CONFIG.logVisibilityChanges = loadedConfig.Logging.LogVisibilityChanges
+    CONFIG.logReplenishment = loadedConfig.Logging.LogReplenishment
 end)
 
 if configOK then
@@ -49,6 +58,8 @@ if configOK then
 else
     loadedConfig, configInfo = nil, nil
     CONFIG.verboseLogging = false
+    CONFIG.logVisibilityChanges = false
+    CONFIG.logReplenishment = true
     log("Configuration loader unavailable; using built-in defaults: "
         .. tostring(configError))
 end
@@ -90,6 +101,63 @@ local function formatTime(seconds)
     )
 end
 
+local function clearReplenishment()
+    state.replenishFrom = nil
+    state.replenishPeak = nil
+    state.replenishQuiet = 0
+end
+
+-- Report the observed peak, not the remaining time after the quiet period.
+local function flushReplenishment()
+    if CONFIG.logReplenishment and state.replenishFrom ~= nil then
+        local from = formatTime(state.replenishFrom)
+        local peak = formatTime(state.replenishPeak)
+        if state.replenishPeak > state.replenishFrom and peak ~= from then
+            log("REPLENISHED: " .. from .. " -> " .. peak)
+        else
+            -- The native expiration can advance while the timer is capped
+            -- or while time passes between samples. Avoid claiming a gain.
+            log("REPLENISHED: timer extended (observed peak " .. peak .. ")")
+        end
+    end
+    clearReplenishment()
+end
+
+local function observeReplenishment(snapshot, scheduled)
+    if not CONFIG.logReplenishment then
+        return
+    end
+
+    local remaining = math.max(0, snapshot.remaining)
+    local tolerance = CONFIG.replenishmentToleranceSeconds
+
+    -- A later native end timestamp indicates a timer extension, even if
+    -- normal elapsed time offsets the gain. Tuning also permits detecting
+    -- a visible time increase before the timestamp catches up.
+    local extended = snapshot.endTime > state.endTime + tolerance
+        or (snapshot.tuning == true and remaining > state.remaining + tolerance)
+
+    if extended then
+        if state.replenishFrom == nil then
+            state.replenishFrom = state.remaining
+            state.replenishPeak = remaining
+        end
+        state.replenishQuiet = 0
+    end
+
+    if state.replenishFrom ~= nil then
+        state.replenishPeak = math.max(state.replenishPeak, remaining)
+        if snapshot.tuning == true then
+            state.replenishQuiet = 0
+        elseif not extended and scheduled then
+            state.replenishQuiet = state.replenishQuiet + 1
+            if state.replenishQuiet >= CONFIG.replenishmentQuietPolls then
+                flushReplenishment()
+            end
+        end
+    end
+end
+
 local function resetCountdown()
     state.active = false
     state.endTime = 0
@@ -99,6 +167,7 @@ local function resetCountdown()
     state.lastDisplayedSecond = nil
     state.warningIssued = false
     state.criticalIssued = false
+    clearReplenishment()
 end
 
 local function findHarpComponent()
@@ -163,10 +232,11 @@ local function getStatus()
     return Status.classify(state.remaining, thresholds)
 end
 
-local function updateCountdown(snapshot)
+local function updateCountdown(snapshot, scheduled)
 
     -- Main menu or world not yet available.
     if not snapshot then
+        flushReplenishment()
         if state.worldAvailable then
             log("World unavailable - resetting monitor")
         end
@@ -181,6 +251,7 @@ local function updateCountdown(snapshot)
     if not state.worldAvailable
         or state.worldName ~= snapshot.worldName then
 
+        flushReplenishment()
         resetCountdown()
 
         state.worldAvailable = true
@@ -192,6 +263,7 @@ local function updateCountdown(snapshot)
 
     -- Harp is inactive.
     if not snapshot.active then
+        flushReplenishment()
         if state.active then
             log("EXPIRED: Leviathan Harp is no longer active")
         end
@@ -200,12 +272,9 @@ local function updateCountdown(snapshot)
         return
     end
 
-    -- Detect activation or a changed expiration timestamp.
-    local newActivation =
-        not state.active
-        or state.endTime ~= snapshot.endTime
-
-    if newActivation then
+    -- Activation is a transition from inactive to active in this world.
+    -- Timestamp changes during an active harp are not new activations.
+    if not state.active then
         state.warningIssued = false
         state.criticalIssued = false
         state.lastDisplayedSecond = nil
@@ -215,6 +284,8 @@ local function updateCountdown(snapshot)
             .. formatTime(snapshot.total))
         log("Remaining duration: "
             .. formatTime(snapshot.remaining))
+    else
+        observeReplenishment(snapshot, scheduled)
     end
 
     -- Publish current native values.
@@ -225,7 +296,15 @@ local function updateCountdown(snapshot)
     state.normalized =
         math.max(0, math.min(1, snapshot.normalized))
 
-    -- Issue each warning only once per activation.
+    -- Rearm each threshold independently, only after native remaining
+    -- time rises above it. This is independent of replenishment logging.
+    if state.remaining > thresholds.warningSeconds then
+        state.warningIssued = false
+    end
+    if state.remaining > thresholds.criticalSeconds then
+        state.criticalIssued = false
+    end
+
     local severity = Status.classify(state.remaining, thresholds)
     if severity == "CRITICAL" then
         if not state.criticalIssued then
@@ -262,10 +341,10 @@ local function updateCountdown(snapshot)
     end
 end
 
-local function poll()
+local function poll(scheduled)
     local ok, err = pcall(function()
         local snapshot = readHarpState()
-        updateCountdown(snapshot)
+        updateCountdown(snapshot, scheduled)
     end)
 
     if not ok then
@@ -289,7 +368,7 @@ local function poll()
 end
 
 local function printDiagnostics()
-    poll()
+    poll(false)
 
     log("========================================")
     log("Automatic monitoring diagnostics")
@@ -312,6 +391,9 @@ local function printDiagnostics()
         .. tostring(state.criticalIssued))
     log("Verbose logging: "
         .. tostring(CONFIG.verboseLogging))
+    log("Visibility logging: " .. tostring(CONFIG.logVisibilityChanges))
+    log("Replenishment logging: " .. tostring(CONFIG.logReplenishment))
+    log("Replenishment pending: " .. tostring(state.replenishFrom ~= nil))
     log("Effective warning seconds: " .. thresholds.warningSeconds)
     log("Effective critical seconds: " .. thresholds.criticalSeconds)
     log("Diagnostics hotkey: " .. (registeredHotkeys.Diagnostics or "unavailable"))
@@ -319,7 +401,7 @@ local function printDiagnostics()
     if loadedConfig then
         log("Configuration source: " .. configInfo.source)
         log("Configuration path: " .. tostring(configInfo.path))
-        log("Loaded settings (Phase 5C: HUD, Warnings, Hotkeys and Logging.Verbose applied):")
+        log("Loaded settings (Phase 5D: all configuration settings applied):")
         for _, line in ipairs(configModule.describe(loadedConfig)) do
             log("  " .. line)
         end
@@ -352,7 +434,7 @@ local function registerHotkey(action, key, description, callback)
 end
 
 log("Version " .. VERSION .. " loaded")
-log("Phase 5C - Configurable warnings and hotkeys")
+log("Phase 5D - Replenishment and logging")
 log("Warning thresholds: " .. thresholds.warningSeconds
     .. "s warning, " .. thresholds.criticalSeconds .. "s critical")
 
@@ -370,7 +452,7 @@ if type(LoopInGameThreadWithDelay) == "function" then
     LoopInGameThreadWithDelay(
         CONFIG.pollIntervalMs,
         function()
-            poll()
+            poll(true)
             return false
         end
     )
@@ -386,7 +468,7 @@ else
             pending = true
 
             ExecuteInGameThread(function()
-                poll()
+                poll(true)
                 pending = false
             end)
         end
@@ -403,7 +485,8 @@ local hudOK, hudError = pcall(function()
 
     HUD.initialize(function()
         return state
-    end, loadedConfig and loadedConfig.HUD or nil, thresholds)
+    end, loadedConfig and loadedConfig.HUD or nil, thresholds,
+        CONFIG.logVisibilityChanges)
 end)
 
 if not hudOK then

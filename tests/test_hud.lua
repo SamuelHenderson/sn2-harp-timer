@@ -104,7 +104,7 @@ end)
 
 -- A small mock of the already validated UE4SS/UMG calls. Unexpected
 -- method names fail instead of being silently accepted.
-local function mockHUD(c, initialState, thresholds)
+local function mockHUD(c, initialState, thresholds, visibilityLogging)
     local m={objects={}, logs={}, classes={}, viewport={}, polls=0}
     local function new(kind)
         local o={kind=kind, valid=true, Font={Size=0}, children={}}
@@ -173,8 +173,8 @@ local function mockHUD(c, initialState, thresholds)
     print=function(s) m.logs[#m.logs+1]=s end
     package.loaded.hud=nil
     local H=require("hud")
-    H.initialize(function() return m.state end,c,thresholds)
-    H.initialize(function() return m.state end,c,thresholds) -- no duplicate timers
+    H.initialize(function() return m.state end,c,thresholds,visibilityLogging)
+    H.initialize(function() return m.state end,c,thresholds,visibilityLogging) -- no duplicate timers
     print=prevPrint
     function m.run()
         assert(m.tick,"HUD timer missing")
@@ -273,5 +273,22 @@ test("Custom warning thresholds drive HUD text, status and progress colours",fun
         near(bar.percent,case[1]/600)
     end
     equal(#m.viewport,1)
+end)
+test("Visibility logging toggle changes logs only, never menu visibility",function()
+    for _,enabled in ipairs({false,true}) do
+        local m=mockHUD(settings(),nil,nil,enabled)
+        m.run(); equal(m.viewport[1].visibility,3)
+        m.pda.IsActive=true; m.run(); equal(m.viewport[1].visibility,1)
+        m.run() -- no repeated visibility log
+        m.pda.IsActive=false; m.run(); equal(m.viewport[1].visibility,3)
+        m.pauseLayer=5; m.run(); equal(m.viewport[1].visibility,1)
+        m.pauseLayer=nil; m.run(); equal(m.viewport[1].visibility,3)
+        local n=0
+        for _,log in ipairs(m.logs) do
+            if log:find("Visibility:",1,true) then n=n+1 end
+        end
+        equal(n,enabled and 5 or 0)
+        equal(#m.viewport,1)
+    end
 end)
 print(string.format("%d HUD layout and mocked-widget tests passed",passed))
