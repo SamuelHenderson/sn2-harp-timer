@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.0-rc.1
+## 0.1.0
 
-Initial public release candidate:
+Initial public release:
 
 - Native active harp countdown, progress, status and severity colors.
 - Native HUD/menu visibility and world lifecycle handling.
