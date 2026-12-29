@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+### Fixed
+
+- Adjusted the default HUD vertical position from 100 to 300
+  to avoid overlapping the native base power indicator.
+
 ## 0.1.0
 
 Initial public release:
