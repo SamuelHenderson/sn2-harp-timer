@@ -8,7 +8,7 @@ Edit `HarpTimer/config.ini` with Notepad or another UTF-8 text editor. Restart t
 |---|---|---|
 | Enabled | true | true/false; disables all HUD polling and construction, not the native monitor |
 | PositionX | 40 | integer 0–8192, horizontal top-left offset |
-| PositionY | 100 | integer 0–8192, vertical top-left offset |
+| PositionY | 300 | integer 0–8192, vertical top-left offset |
 | Width | 240 | integer 200–1200, full panel width |
 | Height | 112 | integer 112–800, full panel height |
 | Opacity | 0.80 | number 0–1, background only |
