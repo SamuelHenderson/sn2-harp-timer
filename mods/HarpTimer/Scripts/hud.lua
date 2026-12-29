@@ -531,7 +531,7 @@ local function update()
     local state = stateProvider
         and stateProvider() or nil
 
-    -- Spoiler protection and countdown lifecycle.
+    -- HUD visibility and countdown lifecycle.
     if not shouldShow(state) then
         destroyWidget()
         failedWorld = nil
@@ -624,7 +624,7 @@ function HUD.initialize(provider, settings, warningThresholds, visibilityLogging
         end
     )
 
-    log("Phase 5D - Configurable HUD initialized")
+    log("Configurable HUD initialized")
     log("Waiting for an active harp")
 end
 

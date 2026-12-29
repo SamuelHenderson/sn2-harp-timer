@@ -42,7 +42,7 @@ C. Log toggles:
 
 D. Lifecycle:
 - Using default thresholds or a suitable save, let harp fully expire and reactivate; see one EXPIRED, HUD hidden, then one new ACTIVE.
-- Return to menu and reload established or new world. No stale replenishment state, no duplicate widgets, no new-world HUD spoilers.
+- Return to menu and reload established or new world. No stale replenishment state, no duplicate widgets.
 - Check actual Lua/UMG errors. Restore default config and rerun all automated tests.
 
 ## Patch

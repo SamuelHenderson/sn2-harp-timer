@@ -1,6 +1,6 @@
 
 local MOD_NAME = "SN2 Harp Timer"
-local VERSION = "0.1.0-dev-phase5d"
+local VERSION = require("harp_version")
 
 local Status = require("harp_status")
 
@@ -401,7 +401,7 @@ local function printDiagnostics()
     if loadedConfig then
         log("Configuration source: " .. configInfo.source)
         log("Configuration path: " .. tostring(configInfo.path))
-        log("Loaded settings (Phase 5D: all configuration settings applied):")
+        log("Loaded configuration settings:")
         for _, line in ipairs(configModule.describe(loadedConfig)) do
             log("  " .. line)
         end
@@ -434,7 +434,7 @@ local function registerHotkey(action, key, description, callback)
 end
 
 log("Version " .. VERSION .. " loaded")
-log("Phase 5D - Replenishment and logging")
+log("Native harp monitoring and configurable HUD")
 log("Warning thresholds: " .. thresholds.warningSeconds
     .. "s warning, " .. thresholds.criticalSeconds .. "s critical")
 

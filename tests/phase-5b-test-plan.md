@@ -31,8 +31,7 @@ Always close the game before editing config.ini. Back up the original config out
 4. Each optional row: independently set ShowTitle=false, ShowProgressBar=false, ShowStatus=false. Ensure only selected row is missing, panel compacts, timer updates, and no UMG errors.
 5. Countdown only: set all three Show* settings false. Countdown remains legible, panel compacts, color changes work and expiration hides the entire widget.
 6. Disabled: Enabled=false. No widget creation log, no HUD polling. Ctrl+F10 still shows native active countdown. Ctrl+F11 can enable countdown logging. Restore Enabled=true and restart, HUD returns.
-7. Spoiler and lifecycle: with custom settings enabled, test undiscovered/new world (no HUD construction), established active world, PDA/pause, expiration/reactivation, and return to menu then reload. No duplicate widgets or stale state.
-8. Check UE4SS log for actual Lua/UMG/cleanup errors. Restore the default config after tests and rerun both automated suites.
+7. Check UE4SS log for actual Lua/UMG/cleanup errors. Restore the default config after tests and rerun both automated suites.
 
 ## Files in the patch
 

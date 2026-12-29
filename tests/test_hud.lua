@@ -235,7 +235,7 @@ test("Custom layout and opacity reach actual mock canvas slots",function()
     near(t.slot.position.X,324); near(t.slot.position.Y,252); equal(t.Font.Size,56)
     near(t.color.A,1)
 end)
-test("Spoiler protection and menu visibility unchanged with custom layout",function()
+test("HUD visibility behaviour unchanged with custom layout",function()
     local m=mockHUD(settings("[HUD]\nShowTitle=false"),{worldAvailable=true,worldName="new",active=false,remaining=0})
     m.run(); equal(#m.viewport,0); equal(m.nativeCalls,nil)
     m.state.active=true; m.state.remaining=300; m.state.normalized=0.5

@@ -7,7 +7,7 @@
 - Key names are resolved before registering either action. If a configured key is unavailable in the UE4SS Key table, try default pair before registration. If registration throws or returns false, log it and keep monitoring, without retrying a possibly partially registered callback. The other valid action can still register.
 - Startup and Ctrl+diagnostics output show effective thresholds and registered hotkeys. Loaded config values may differ if runtime key resolution falls back.
 - Configuration changes require restarting the game. The game or other mods may have overlapping shortcuts; only the known F8 conflict and duplicate mod bindings are excluded.
-- No changes to HUD layout, native read-only monitoring, polling, visibility, spoiler logic or existing replenishment/warning rearming semantics. LogVisibilityChanges and LogReplenishment still pending Phase 5D.
+- No changes to HUD layout, native read-only monitoring, polling, visibility or existing replenishment/warning rearming semantics. LogVisibilityChanges and LogReplenishment still pending Phase 5D.
 
 ## Automated tests
 From repo root with Lua 5.4:
@@ -27,7 +27,7 @@ Close game before editing config.ini. Back it up outside the repo. Restore defau
 3. Invalid pair: set WarningSeconds=30, CriticalSeconds=60, Diagnostics=Ctrl+F6, ToggleVerboseLogging=Ctrl+F6. Restart. Configuration warnings appear; effective defaults 120/60 and Ctrl+F10/F11 work.
 4. Known feedback hotkey: set Diagnostics=Ctrl+F8, leave ToggleVerboseLogging=Ctrl+F11. Restart. Diagnostics reverts to Ctrl+F10. Do not need to invoke the game's feedback shortcut.
 5. Disabled HUD: with valid custom thresholds and hotkeys, set Enabled=false. Monitoring and custom diagnostic/toggle remain functional, no HUD construction. Re-enable after exit.
-6. Verify native menu visibility, expiry, reactivation, spoiler protection, and no unexpected Lua/UMG errors with custom settings. Restore original defaults, rerun all automated tests.
+6. Verify native menu visibility, expiry, reactivation, and no unexpected Lua/UMG errors with custom settings. Restore original defaults, rerun all automated tests.
 
 ## Patch contents
 - main.lua, hud.lua, config.ini (modified)
