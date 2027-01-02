@@ -17,6 +17,12 @@ local function numberIn(minimum, maximum, integer)
     end
 end
 
+local function hudStyle(value)
+    local v = value:lower()
+    if v == "rectangular" then return "Rectangular" end
+    if v == "circular" then return "Circular" end
+end
+
 local function hotkey(value)
     local key = value:upper():match("^CTRL%+F(%d+)$")
     local n = tonumber(key)
@@ -25,10 +31,12 @@ local function hotkey(value)
     end
 end
 
--- Defaults match the validated Phase 4 HUD and monitor exactly.
+-- Circular is the default HUD style; existing monitor settings are unchanged.
 local schema = {
     HUD = {
         Enabled = {true, bool},
+        Style = {"Circular", hudStyle},
+        Diameter = {160, numberIn(120, 800, true)},
         PositionX = {40, numberIn(0, 8192, true)},
         PositionY = {300, numberIn(0, 8192, true)},
         Width = {240, numberIn(200, 1200, true)},

@@ -24,7 +24,7 @@ LUA_TESTS = ("test_config.lua", "test_hud.lua", "test_monitor.lua")
 
 def version(root):
     text = (root / VERSION_FILE).read_text(encoding="utf-8")
-    match = re.fullmatch(r'(?:--[^\n]*\n)*\s*return\s+"(\d+\.\d+\.\d+(?:-rc\.\d+)?)"\s*', text)
+    match = re.fullmatch(r'(?:--[^\n]*\n)*\s*return\s+"(\d+\.\d+\.\d+(?:-(?:rc|dev)\.\d+)?)"\s*', text)
     if not match:
         raise ValueError("Invalid version metadata")
     return match.group(1)

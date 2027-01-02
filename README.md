@@ -14,6 +14,7 @@ A lightweight, configurable HUD for the native Leviathan Harp countdown in Subna
 - Native countdown and progress, synchronized with pause and save/reload.
 - Cyan/yellow/red severity with configurable warning and critical thresholds.
 - Configurable placement, size, background opacity and individual HUD elements.
+- Circular countdown HUD with clockwise depletion by default; the original rectangular style remains available.
 - Hides in native PDA and pause menus and respects native HUD visibility.
 - No HUD on undiscovered/inactive worlds; cleanup on expiration and world change.
 - Replenishment summaries and independent warning rearming.
@@ -53,6 +54,7 @@ A lightweight, configurable HUD for the native Leviathan Harp countdown in Subna
 - Ctrl+F10: Print diagnostics to UE4SS.log.
 - Ctrl+F11: Toggle verbose countdown logging for the current session.
 - Edit HarpTimer/config.ini in a text editor (UTF-8), then restart the game. See the [configuration reference](CONFIGURATION.md).
+- Circular is the default, including for older configurations without Style. Set `Style=Rectangular` under `[HUD]` to use the original meter; `Diameter=160` controls circular size. Restart the game after editing.
 - The HUD is enabled by default. It is normal for it to be invisible while no harp is active.
 - The default warning times are two minutes and one minute.
 

@@ -7,16 +7,18 @@ Edit `HarpTimer/config.ini` with Notepad or another UTF-8 text editor. Restart t
 | Key | Default | Allowed values / effect |
 |---|---|---|
 | Enabled | true | true/false; disables all HUD polling and construction, not the native monitor |
+| Style | Circular | Rectangular or Circular (case-insensitive) |
+| Diameter | 160 | integer 120–800, circular HUD diameter |
 | PositionX | 40 | integer 0–8192, horizontal top-left offset |
 | PositionY | 300 | integer 0–8192, vertical top-left offset |
-| Width | 240 | integer 200–1200, full panel width |
-| Height | 112 | integer 112–800, full panel height |
+| Width | 240 | integer 200–1200, rectangular panel width |
+| Height | 112 | integer 112–800, rectangular panel height |
 | Opacity | 0.80 | number 0–1, background only |
 | ShowTitle | true | true/false |
 | ShowProgressBar | true | true/false |
 | ShowStatus | true | true/false |
 
-Positions/dimensions are UMG canvas units, not necessarily physical pixels. Layout scales relative to 240×112; text uses the smaller axis scale. Omitted rows compact the panel. The timer always appears when enabled and eligible. Positions are not clamped to your viewport: choose values that fit your screen.
+Positions/dimensions are UMG canvas units, not necessarily physical pixels. Rectangular layout scales relative to 240×112; text uses the smaller axis scale. Omitted rows compact that panel. Circular layout scales relative to a diameter of 160 (ring thickness 14 at that size). The countdown stays centered and optional labels retain their positions; hiding the progress bar hides the ring but keeps the circular background. Width/Height do not affect Circular, and Diameter does not affect Rectangular. A missing or invalid Style uses Circular, including in older configuration files. Set Style=Rectangular explicitly to retain the original appearance. If circular widget construction fails, the mod logs the reason and falls back to rectangular for the session without rewriting the INI. The timer always appears when enabled and eligible. Positions are not clamped to your viewport: choose values that fit your screen.
 
 ## Warnings
 
@@ -48,6 +50,12 @@ Activation/expiration, warning/critical, HUD construction/removal and errors alw
 
 ## Examples
 
+Circular HUD:
+
+    [HUD]
+    Style=Circular
+    Diameter=160
+
 Countdown only:
 
     [HUD]
@@ -55,9 +63,10 @@ Countdown only:
     ShowProgressBar=false
     ShowStatus=false
 
-Larger, relocated HUD:
+Larger, relocated rectangular HUD:
 
     [HUD]
+    Style=Rectangular
     PositionX=400
     PositionY=160
     Width=360

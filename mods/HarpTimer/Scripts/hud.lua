@@ -36,6 +36,7 @@ local CONFIG = {
 }
 
 local layout = nil
+local rectangularFallback = nil
 local thresholds = nil
 local logVisibilityChanges = false
 local stateProvider = nil
@@ -63,6 +64,7 @@ local UI_LAYER = {
 local countdownText = nil
 local statusText = nil
 local progressBar = nil
+local radialRing = nil
 
 local lastError = nil
 local failedWorld = nil
@@ -108,6 +110,7 @@ local function destroyWidget()
     countdownText = nil
     statusText = nil
     progressBar = nil
+    radialRing = nil
 end
 
 local function shouldShow(state)
@@ -253,7 +256,7 @@ end
 local function createText(
     textClass, tree, canvas,
     value, x, y, width, height,
-    fontSize, color
+    fontSize, color, centered
 )
     local text = StaticConstructObject(
         textClass, tree
@@ -264,6 +267,7 @@ local function createText(
     end
 
     text:SetText(FText(value))
+    if centered then text:SetJustification(1) end
 
     setTextColor(text, color)
 
@@ -291,12 +295,50 @@ local function createText(
 
     text:SetVisibility(3)
 
-    addToCanvas(
+    local slot = addToCanvas(
         canvas, text,
         x, y, width, height
     )
+    if centered then slot:SetZOrder(1) end
 
     return text
+end
+
+-- Construct an independent radial widget; do not modify any native HUD instance.
+local function createRadial(tree, canvas, radialClass)
+    local ring = StaticConstructObject(radialClass, tree)
+    if not isValid(ring) then error("RadialSlider creation failed") end
+    ring.IsFocusable = false
+    ring:SetLocked(true)
+    ring:SetShowSliderHandle(false)
+    ring:SetShowSliderHand(false)
+    ring:SetSliderHandleStartAngle(0)
+    ring:SetSliderHandleEndAngle(360)
+    local alpha = layout.showRing and 1 or 0
+    ring:SetSliderBarColor({ R = 0.1, G = 0.18, B = 0.23, A = alpha })
+    ring:SetSliderProgressColor({
+        R = CONFIG.normalColor.R, G = CONFIG.normalColor.G,
+        B = CONFIG.normalColor.B, A = alpha
+    })
+    ring:SetCenterBackgroundColor({
+        R = CONFIG.background.R, G = CONFIG.background.G,
+        B = CONFIG.background.B, A = layout.opacity
+    })
+    local style = ring.WidgetStyle
+    style.BarThickness = layout.thickness
+    if math.abs(ring.WidgetStyle.BarThickness - layout.thickness) > 0.01 then
+        ring.WidgetStyle = style
+    end
+    assert(math.abs(ring.WidgetStyle.BarThickness - layout.thickness) < 0.01,
+        "RadialSlider thickness read-back mismatch")
+    -- Mirror only the ring, so the depleted arc advances clockwise from 12.
+    ring:SetRenderTransformPivot({ X = 0.5, Y = 0.5 })
+    ring:SetRenderScale({ X = 1, Y = -1 })
+    ring:SetValue(0)
+    ring:SetVisibility(VISIBILITY.HitTestInvisible)
+    local r = layout.background
+    addToCanvas(canvas, ring, r.x, r.y, r.width, r.height):SetZOrder(0)
+    return ring
 end
 
 local function createWidget(state)
@@ -337,9 +379,13 @@ local function createWidget(state)
         "/Script/UMG.TextBlock"
     )
 
-    local C_Border = findClass(
-        "/Script/UMG.Border"
-    )
+    local circular = layout.style == "Circular"
+    local C_Border, C_RadialSlider
+    if circular then
+        C_RadialSlider = findClass("/Script/AdvancedWidgets.RadialSlider")
+    else
+        C_Border = findClass("/Script/UMG.Border")
+    end
 
     local C_ProgressBar
     if layout.progress then
@@ -380,42 +426,47 @@ local function createWidget(state)
 
     tree.RootWidget = canvas
 
-    -- Translucent background.
-    local background = StaticConstructObject(
-        C_Border, tree
-    )
+    if circular then
+        radialRing = createRadial(tree, canvas, C_RadialSlider)
+        log("Circular HUD ring created")
+    else
+        -- Translucent background.
+        local background = StaticConstructObject(
+            C_Border, tree
+        )
 
-    if not isValid(background) then
-        error("Background creation failed")
+        if not isValid(background) then
+            error("Background creation failed")
+        end
+
+        background:SetBrushColor({
+            R = CONFIG.background.R, G = CONFIG.background.G,
+            B = CONFIG.background.B, A = layout.opacity
+        })
+        background:SetVisibility(3)
+
+        local backgroundSlot = addToCanvas(
+            canvas,
+            background,
+            layout.background.x,
+            layout.background.y,
+            layout.background.width,
+            layout.background.height
+        )
+
+        backgroundSlot:SetZOrder(0)
+
+        log("Background created")
     end
-
-    background:SetBrushColor({
-        R = CONFIG.background.R, G = CONFIG.background.G,
-        B = CONFIG.background.B, A = layout.opacity
-    })
-    background:SetVisibility(3)
-
-    local backgroundSlot = addToCanvas(
-        canvas,
-        background,
-        layout.background.x,
-        layout.background.y,
-        layout.background.width,
-        layout.background.height
-    )
-
-    backgroundSlot:SetZOrder(0)
-
-    log("Background created")
 
     -- Optional rows are not constructed when disabled.
     if layout.title then
         local r = layout.title
         createText(
             C_TextBlock, tree, canvas,
-            "LEVIATHAN HARP",
+            circular and "LEVIATHAN\nHARP" or "LEVIATHAN HARP",
             r.x, r.y, r.width, r.height,
-            r.fontSize, CONFIG.titleColor
+            r.fontSize, CONFIG.titleColor, circular
         )
         log("Title created")
     end
@@ -426,7 +477,7 @@ local function createWidget(state)
         C_TextBlock, tree, canvas,
         "",
         r.x, r.y, r.width, r.height,
-        r.fontSize, CONFIG.normalColor
+        r.fontSize, CONFIG.normalColor, circular
     )
     log("Countdown text created")
 
@@ -458,7 +509,7 @@ local function createWidget(state)
             C_TextBlock, tree, canvas,
             "",
             r.x, r.y, r.width, r.height,
-            r.fontSize, CONFIG.normalColor
+            r.fontSize, CONFIG.normalColor, circular
         )
         log("Status text created")
     end
@@ -474,7 +525,8 @@ end
 local function updateCountdown(state)
     if not isValid(countdownText)
         or (layout.status and not isValid(statusText))
-        or (layout.progress and not isValid(progressBar)) then
+        or (layout.progress and not isValid(progressBar))
+        or (layout.style == "Circular" and not isValid(radialRing)) then
 
         error("HUD child widget unavailable")
     end
@@ -514,6 +566,9 @@ local function updateCountdown(state)
     setTextColor(countdownText, color)
 
     if layout.status then
+        if layout.style == "Circular" then
+            status = status:gsub(" ", "\n")
+        end
         statusText:SetText(FText(status))
         setTextColor(statusText, color)
     end
@@ -524,6 +579,10 @@ local function updateCountdown(state)
         )
         progressBar:SetPercent(percent)
         progressBar:SetFillColorAndOpacity(color)
+    elseif layout.style == "Circular" and layout.showRing then
+        local percent = math.max(0, math.min(1, state.normalized))
+        radialRing:SetSliderProgressColor(color)
+        radialRing:SetValue(percent)
     end
 end
 
@@ -560,7 +619,17 @@ local function update()
     -- Only construct our widget when it can be shown.
     if not isValid(widget) then
         widget = nil
-        createWidget(state)
+        if layout.style == "Circular" then
+            local ok, err = pcall(createWidget, state)
+            if not ok then
+                log("Circular HUD unavailable; using rectangular HUD for this session: " .. tostring(err))
+                destroyWidget()
+                layout = rectangularFallback
+                createWidget(state)
+            end
+        else
+            createWidget(state)
+        end
     end
 
     if isValid(widget) then
@@ -605,6 +674,9 @@ function HUD.initialize(provider, settings, warningThresholds, visibilityLogging
     end
 
     layout = Layout.build(settings)
+    if layout.style == "Circular" then
+        rectangularFallback = Layout.build(settings, true)
+    end
     thresholds = warningThresholds or Status.thresholds()
     logVisibilityChanges = visibilityLogging == true
     stateProvider = provider
@@ -624,7 +696,7 @@ function HUD.initialize(provider, settings, warningThresholds, visibilityLogging
         end
     )
 
-    log("Configurable HUD initialized")
+    log("Configurable HUD initialized (" .. layout.style .. ")")
     log("Waiting for an active harp")
 end
 

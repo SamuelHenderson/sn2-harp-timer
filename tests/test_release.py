@@ -23,7 +23,7 @@ class ReleaseTests(unittest.TestCase):
         self.output = Path(self.temp.name) / "output"
 
     def test_version_matches_runtime_source(self):
-        self.assertRegex(release.version(self.root), r"^\d+\.\d+\.\d+(?:-rc\.\d+)?$")
+        self.assertRegex(release.version(self.root), r"^\d+\.\d+\.\d+(?:-(?:rc|dev)\.\d+)?$")
 
     def test_malformed_version_rejected(self):
         (self.root / release.VERSION_FILE).write_text('return "../bad"', encoding="utf-8")

@@ -24,8 +24,14 @@ local function rect(r,x,y,w,h,font)
     equal(r.fontSize,font)
 end
 
-test("Default layout matches expected canvas coordinates",function()
-    local l = Layout.build(settings())
+local function rectSettings(text)
+    local c=settings(text)
+    c.Style="Rectangular"
+    return c
+end
+
+test("Explicit rectangular layout matches previous canvas coordinates",function()
+    local l = Layout.build(rectSettings())
     equal(l.enabled,true)
     equal(l.opacity,0.8)
     rect(l.background,40,300,240,112)
@@ -34,14 +40,18 @@ test("Default layout matches expected canvas coordinates",function()
     rect(l.progress,52,368,216,8)
     rect(l.status,52,382,216,22,11)
 end)
-test("Missing configuration module fallback preserves layout",function()
+test("Missing configuration module fallback uses circular layout",function()
     local l=Layout.build(nil)
-    rect(l.background,40,300,240,112)
-    rect(l.countdown,52,326,216,40,28)
+    equal(l.style,"Circular")
+    rect(l.background,40,300,160,160)
+    rect(l.countdown,58,357,124,42,27)
     equal(l.opacity,0.8)
+    local fallback=Layout.build(nil,true)
+    equal(fallback.style,"Rectangular")
+    rect(fallback.background,40,300,240,112)
 end)
 test("Position, size, font scale and background opacity",function()
-    local l=Layout.build(settings("[HUD]\nPositionX=300\nPositionY=200\nWidth=480\nHeight=224\nOpacity=0.25"))
+    local l=Layout.build(rectSettings("[HUD]\nPositionX=300\nPositionY=200\nWidth=480\nHeight=224\nOpacity=0.25"))
     rect(l.background,300,200,480,224)
     rect(l.title,324,212,432,44,24)
     rect(l.countdown,324,252,432,80,56)
@@ -50,7 +60,7 @@ test("Position, size, font scale and background opacity",function()
     equal(l.opacity,0.25)
 end)
 test("Hidden title compacts following rows",function()
-    local l=Layout.build(settings("[HUD]\nShowTitle=false"))
+    local l=Layout.build(rectSettings("[HUD]\nShowTitle=false"))
     equal(l.title,nil)
     rect(l.countdown,52,306,216,40,28)
     rect(l.progress,52,348,216,8)
@@ -58,32 +68,32 @@ test("Hidden title compacts following rows",function()
     equal(l.background.height,92)
 end)
 test("Hidden progress compacts status row",function()
-    local l=Layout.build(settings("[HUD]\nShowProgressBar=false"))
+    local l=Layout.build(rectSettings("[HUD]\nShowProgressBar=false"))
     equal(l.progress,nil)
     rect(l.status,52,368,216,22,11)
     equal(l.background.height,98)
 end)
 test("Hidden status reduces background height",function()
-    local l=Layout.build(settings("[HUD]\nShowStatus=false"))
+    local l=Layout.build(rectSettings("[HUD]\nShowStatus=false"))
     equal(l.status,nil)
     equal(l.background.height,84)
     rect(l.progress,52,368,216,8)
 end)
 test("Countdown-only layout remains padded",function()
-    local l=Layout.build(settings("[HUD]\nShowTitle=false\nShowProgressBar=false\nShowStatus=false"))
+    local l=Layout.build(rectSettings("[HUD]\nShowTitle=false\nShowProgressBar=false\nShowStatus=false"))
     equal(l.title,nil); equal(l.progress,nil); equal(l.status,nil)
     rect(l.countdown,52,306,216,40,28)
     equal(l.background.height,50)
 end)
 test("Disabled HUD has no rendering rectangles",function()
-    local l=Layout.build(settings("[HUD]\nEnabled=false"))
+    local l=Layout.build(rectSettings("[HUD]\nEnabled=false"))
     equal(l.enabled,false); equal(l.background,nil); equal(l.countdown,nil)
 end)
 test("All visibility combinations stay inside panel at min/max dimensions",function()
     for _,w in ipairs({200,240,1200}) do
         for _,h in ipairs({112,224,800}) do
             for i=0,7 do
-                local c=settings()
+                local c=rectSettings()
                 c.Width=w; c.Height=h
                 c.ShowTitle=i&1~=0; c.ShowProgressBar=i&2~=0; c.ShowStatus=i&4~=0
                 local l=Layout.build(c)
@@ -130,12 +140,29 @@ local function mockHUD(c, initialState, thresholds, visibilityLogging)
             function o:SetZOrder(v) self.z=v end
         elseif kind=="TextBlock" then
             function o:SetText(v) self.text=v end
+            function o:SetJustification(v) self.justification=v end
             function o:SetColorAndOpacity(v) self.color=v.SpecifiedColor end
             function o:SetFont(v) self.Font=v end
             function o:SetShadowOffset(v) self.shadowOffset=v end
             function o:SetShadowColorAndOpacity(v) self.shadowColor=v end
         elseif kind=="Border" then
             function o:SetBrushColor(v) self.brush=v end
+        elseif kind=="RadialSlider" then
+            o.WidgetStyle={BarThickness=4}
+            function o:SetLocked(v) self.locked=v end
+            function o:SetShowSliderHandle(v) self.handle=v end
+            function o:SetShowSliderHand(v) self.hand=v end
+            function o:SetSliderHandleStartAngle(v) self.startAngle=v end
+            function o:SetSliderHandleEndAngle(v) self.endAngle=v end
+            function o:SetSliderBarColor(v) self.trackColor=v end
+            function o:SetSliderProgressColor(v) self.color=v end
+            function o:SetCenterBackgroundColor(v) self.background=v end
+            function o:SetRenderTransformPivot(v) self.pivot=v end
+            function o:SetRenderScale(v)
+                if m.radialSetupFails then error("radial setup unavailable") end
+                self.scale=v
+            end
+            function o:SetValue(v) self.value=v end
         elseif kind=="ProgressBar" then
             function o:SetPercent(v) self.percent=v end
             function o:SetIsMarquee(v) self.marquee=v end
@@ -155,6 +182,7 @@ local function mockHUD(c, initialState, thresholds, visibilityLogging)
     StaticFindObject=function(path)
         local kind=path:match("%.([^%.]+)$")
         m.classes[kind]=true
+        if kind=="RadialSlider" and m.radialUnavailable then return nil end
         if kind=="Default__SN2Statics" then
             local o=new(kind); function o:GetWindowManager() return wm end; return o
         elseif kind=="Default__GameplayStatics" then
@@ -200,12 +228,12 @@ local function mockHUD(c, initialState, thresholds, visibilityLogging)
 end
 
 test("HUD disabled schedules no HUD loop or native access",function()
-    local m=mockHUD(settings("[HUD]\nEnabled=false"))
+    local m=mockHUD(rectSettings("[HUD]\nEnabled=false"))
     equal(m.polls,0); equal(#m.viewport,0); equal(m.nativeCalls,nil)
 end)
 test("All optional widget combinations render and update without errors",function()
     for i=0,7 do
-        local c=settings()
+        local c=rectSettings()
         c.ShowTitle=i&1~=0; c.ShowProgressBar=i&2~=0; c.ShowStatus=i&4~=0
         local m=mockHUD(c)
         equal(m.polls,1)
@@ -227,7 +255,7 @@ test("All optional widget combinations render and update without errors",functio
     end
 end)
 test("Custom layout and opacity reach actual mock canvas slots",function()
-    local c=settings("[HUD]\nPositionX=300\nPositionY=200\nWidth=480\nHeight=224\nOpacity=0.25")
+    local c=rectSettings("[HUD]\nPositionX=300\nPositionY=200\nWidth=480\nHeight=224\nOpacity=0.25")
     local m=mockHUD(c); m.run()
     local b=m.find("Border")[1]; local t=m.find("TextBlock")[2]
     near(b.brush.A,0.25); near(b.slot.position.X,300); near(b.slot.position.Y,200)
@@ -236,7 +264,7 @@ test("Custom layout and opacity reach actual mock canvas slots",function()
     near(t.color.A,1)
 end)
 test("HUD visibility behaviour unchanged with custom layout",function()
-    local m=mockHUD(settings("[HUD]\nShowTitle=false"),{worldAvailable=true,worldName="new",active=false,remaining=0})
+    local m=mockHUD(rectSettings("[HUD]\nShowTitle=false"),{worldAvailable=true,worldName="new",active=false,remaining=0})
     m.run(); equal(#m.viewport,0); equal(m.nativeCalls,nil)
     m.state.active=true; m.state.remaining=300; m.state.normalized=0.5
     m.pda.IsActive=true; m.run(); equal(#m.viewport,0)
@@ -252,7 +280,7 @@ test("HUD visibility behaviour unchanged with custom layout",function()
 end)
 test("Custom warning thresholds drive HUD text, status and progress colours",function()
     local Status=require("harp_status")
-    local m=mockHUD(settings(),nil,Status.thresholds({WarningSeconds=180,CriticalSeconds=90}))
+    local m=mockHUD(rectSettings(),nil,Status.thresholds({WarningSeconds=180,CriticalSeconds=90}))
     local cases={
         {180.01,"COLLECTORS PACIFIED",0.4,0.9,1.0},
         {180,"EXPIRING SOON",1.0,0.8,0.1},
@@ -276,7 +304,7 @@ test("Custom warning thresholds drive HUD text, status and progress colours",fun
 end)
 test("Visibility logging toggle changes logs only, never menu visibility",function()
     for _,enabled in ipairs({false,true}) do
-        local m=mockHUD(settings(),nil,nil,enabled)
+        local m=mockHUD(rectSettings(),nil,nil,enabled)
         m.run(); equal(m.viewport[1].visibility,3)
         m.pda.IsActive=true; m.run(); equal(m.viewport[1].visibility,1)
         m.run() -- no repeated visibility log
@@ -289,6 +317,144 @@ test("Visibility logging toggle changes logs only, never menu visibility",functi
         end
         equal(n,enabled and 5 or 0)
         equal(#m.viewport,1)
+    end
+end)
+test("Default, legacy and missing-config HUD construct circular widgets",function()
+    for _,c in ipairs({settings(),settings("[HUD]\nWidth=360\nPositionX=123")}) do
+        local m=mockHUD(c); m.run()
+        equal(#m.find("RadialSlider"),1); equal(#m.find("ProgressBar"),0)
+        near(m.find("RadialSlider")[1].slot.position.X,c.PositionX)
+        near(m.find("RadialSlider")[1].slot.size.X,160)
+    end
+    local m=mockHUD(nil); m.run()
+    equal(#m.find("RadialSlider"),1)
+    local legacy=settings(); legacy.Style=nil
+    local l=Layout.build(legacy)
+    equal(l.style,"Circular")
+    local fallback=Layout.build(legacy,true)
+    equal(fallback.style,"Rectangular")
+end)
+test("Circular layout scales all coordinates and ring thickness",function()
+    local l=Layout.build(settings("[HUD]\nStyle=Circular"))
+    equal(l.style,"Circular"); equal(l.showRing,true)
+    rect(l.background,40,300,160,160)
+    rect(l.title,58,323,124,32,11)
+    rect(l.countdown,58,357,124,42,27)
+    rect(l.status,58,398,124,35,10)
+    near(l.thickness,14)
+    l=Layout.build(settings("[HUD]\nStyle=Circular\nDiameter=320\nWidth=1000\nHeight=800\nPositionX=100\nPositionY=200"))
+    rect(l.background,100,200,320,320)
+    rect(l.countdown,136,314,248,84,54)
+    near(l.thickness,28)
+end)
+test("Circular optional elements preserve centered layout at supported sizes",function()
+    for _,d in ipairs({120,160,800}) do
+        for i=0,7 do
+            local c=settings("[HUD]\nStyle=Circular")
+            c.Diameter=d; c.ShowTitle=i&1~=0
+            c.ShowProgressBar=i&2~=0; c.ShowStatus=i&4~=0
+            local l=Layout.build(c)
+            equal(l.title~=nil,c.ShowTitle); equal(l.status~=nil,c.ShowStatus)
+            equal(l.showRing,c.ShowProgressBar); equal(l.progress,nil)
+            near(l.background.height,d)
+            local radius=d/2
+            -- Rectangles stay inside the outer bounding box. Actual text
+            -- glyph fit is checked in the game, not by this geometry test.
+            for _,key in ipairs({"title","countdown","status"}) do
+                local r=l[key]
+                if r then
+                    assert(r.x>=l.background.x and r.y>=l.background.y)
+                    assert(r.x+r.width<=l.background.x+d+1e-8)
+                    assert(r.y+r.height<=l.background.y+d+1e-8)
+                    near(r.x+r.width/2,l.background.x+radius)
+                end
+            end
+        end
+    end
+end)
+test("Circular widget configures independent locked clockwise radial ring",function()
+    local m=mockHUD(settings("[HUD]\nStyle=Circular\nDiameter=240\nOpacity=0.25"))
+    m.run()
+    equal(#m.viewport,1); equal(#m.find("Border"),0); equal(#m.find("ProgressBar"),0)
+    local ring=m.find("RadialSlider")[1]; local t=m.find("TextBlock")
+    equal(ring.locked,true); equal(ring.IsFocusable,false)
+    equal(ring.handle,false); equal(ring.hand,false); equal(ring.visibility,3)
+    equal(ring.startAngle,0); equal(ring.endAngle,360)
+    near(ring.pivot.X,0.5); near(ring.pivot.Y,0.5)
+    equal(ring.scale.X,1); equal(ring.scale.Y,-1)
+    near(ring.WidgetStyle.BarThickness,21); near(ring.background.A,0.25)
+    near(ring.slot.size.X,240); near(ring.slot.size.Y,240)
+    equal(ring.slot.z,0); near(ring.value,0.77)
+    equal(t[1].text,"LEVIATHAN\nHARP"); equal(t[2].text,"07:42")
+    equal(t[3].text,"COLLECTORS\nPACIFIED")
+    for _,label in ipairs(t) do equal(label.justification,1); equal(label.slot.z,1) end
+end)
+test("Circular optional elements and hidden progress ring",function()
+    for i=0,7 do
+        local c=settings("[HUD]\nStyle=Circular")
+        c.ShowTitle=i&1~=0; c.ShowProgressBar=i&2~=0; c.ShowStatus=i&4~=0
+        local m=mockHUD(c); m.run()
+        local ring=m.find("RadialSlider")[1]
+        local t=m.find("TextBlock")
+        equal(#t,1+(c.ShowTitle and 1 or 0)+(c.ShowStatus and 1 or 0))
+        near(ring.trackColor.A,c.ShowProgressBar and 1 or 0)
+        near(ring.color.A,c.ShowProgressBar and 1 or 0)
+        m.state.remaining=30; m.state.normalized=0.05; m.run()
+        equal(t[c.ShowTitle and 2 or 1].text,"00:30")
+        near(ring.color.A,c.ShowProgressBar and 1 or 0)
+        near(ring.value,c.ShowProgressBar and 0.05 or 0)
+        near(ring.background.A,0.8)
+    end
+end)
+test("Circular ring follows native progress, threshold boundaries and replenishment",function()
+    local m=mockHUD(settings("[HUD]\nStyle=Circular"),nil,
+        require("harp_status").thresholds({WarningSeconds=180,CriticalSeconds=90}))
+    local cases={{600,1,"COLLECTORS\nPACIFIED",0.4,0.9},
+        {180,0.3,"EXPIRING\nSOON",1,0.8},
+        {90,0.15,"EXPIRING\nIMMINENTLY",1,0.2},
+        {300,0.5,"COLLECTORS\nPACIFIED",0.4,0.9},
+        {600,1.2,"COLLECTORS\nPACIFIED",0.4,0.9},
+        {0.01,-0.1,"EXPIRING\nIMMINENTLY",1,0.2}}
+    for _,c in ipairs(cases) do
+        m.state.remaining=c[1]; m.state.normalized=c[2]; m.run()
+        local ring=m.find("RadialSlider")[1]; local t=m.find("TextBlock")
+        near(ring.value,math.max(0,math.min(1,c[2]))); equal(t[3].text,c[3])
+        for _,color in ipairs({ring.color,t[2].color,t[3].color}) do
+            near(color.R,c[4]); near(color.G,c[5])
+        end
+    end
+    equal(#m.viewport,1)
+    m.state.remaining=0; m.run(); equal(m.viewport[1].removed,true)
+end)
+test("Circular HUD respects menus, inactivity and world transitions",function()
+    local m=mockHUD(settings("[HUD]\nStyle=Circular"))
+    m.pda.IsActive=true; m.run(); equal(#m.viewport,0)
+    m.pda.IsActive=false; m.run(); equal(#m.viewport,1)
+    m.pda.IsActive=true; m.run(); equal(m.viewport[1].visibility,1)
+    m.pda.IsActive=false; m.pauseLayer=5; m.run(); equal(m.viewport[1].visibility,1)
+    m.pauseLayer=nil; m.run(); equal(m.viewport[1].visibility,3)
+    m.native.bShowHUD=false; m.run(); equal(m.viewport[1].visibility,1)
+    m.native.bShowHUD=true; m.run()
+    m.state.worldName="world2"; m.run(); equal(m.viewport[1].removed,true)
+    equal(#m.viewport,2)
+    m.state.active=false; m.run(); equal(m.viewport[2].removed,true)
+    m.state.active=true; m.run(); equal(#m.viewport,3)
+    m.state.worldAvailable=false; m.run(); equal(m.viewport[3].removed,true)
+end)
+test("Unavailable radial class or setup falls back to rectangular for session",function()
+    for _,failure in ipairs({"radialUnavailable","radialSetupFails"}) do
+        local c=settings("[HUD]\nStyle=Circular")
+        local m=mockHUD(c); m[failure]=true; m.run(); m.run()
+        equal(#m.viewport,1); equal(#m.find("ProgressBar"),1)
+        equal(m.find("TextBlock")[#m.find("TextBlock")].text,"COLLECTORS PACIFIED")
+        equal(c.Style,"Circular")
+        local n=0
+        for _,log in ipairs(m.logs) do
+            if log:find("Circular HUD unavailable",1,true) then n=n+1 end
+        end
+        equal(n,1)
+        m.state.worldName="world2"; m.run(); equal(#m.viewport,2)
+        equal(#m.find("ProgressBar"),2)
     end
 end)
 print(string.format("%d HUD layout and mocked-widget tests passed",passed))

@@ -5,7 +5,7 @@ This is a proposed roadmap, not a commitment or schedule. Each milestone should 
 | Version | Focus |
 |---|---|
 | 0.1.0 | First public release: validated native countdown, configurable HUD and logging |
-| 0.2.0 | Further customization (anchors, scaling/readability and color themes) |
+| 0.2.0 | Further customization (including an optional circular HUD, anchors, scaling/readability and color themes) |
 | 0.3.0 | Optional warning notifications |
 | 0.4.0 | Multiplayer discovery and validation |
 | 0.5.0 | Better configuration experience and potential in-game settings |

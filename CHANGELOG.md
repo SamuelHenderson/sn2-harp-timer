@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.0-dev.2 (development)
+
+### Changed
+
+- Circular HUD is now the default for new and existing installations, including
+  missing or invalid Style settings. Set Style=Rectangular to retain the
+  original appearance. Circular construction failure still falls back to
+  Rectangular for the session.
+- All other configuration values retain their existing defaults.
+
+## 0.2.0-dev.1 (development)
+
+### Added
+
+- Optional circular countdown HUD with clockwise depletion, configurable diameter
+  and independently owned radial widget. Existing rectangular configurations remain
+  unchanged by default.
+- Circular widget construction fallback to the rectangular HUD for the session.
+- Configuration and mock HUD regression coverage. Integrated in-game validation
+  is pending.
+
 ## 0.1.1
 
 ### Fixed

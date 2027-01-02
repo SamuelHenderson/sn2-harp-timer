@@ -5,6 +5,8 @@ local Layout = {}
 -- Normal callers pass the validated HUD section from harp_config.lua.
 local DEFAULTS = {
     Enabled = true,
+    Style = "Circular",
+    Diameter = 160,
     PositionX = 40,
     PositionY = 300,
     Width = 240,
@@ -15,14 +17,40 @@ local DEFAULTS = {
     ShowStatus = true
 }
 
-function Layout.build(settings)
+function Layout.build(settings, forceRectangular)
     settings = settings or DEFAULTS
     local result = {
         enabled = settings.Enabled,
-        opacity = settings.Opacity
+        opacity = settings.Opacity,
+        style = (forceRectangular or settings.Style == "Rectangular")
+            and "Rectangular" or "Circular"
     }
 
     if not result.enabled then
+        return result
+    end
+
+    if result.style == "Circular" then
+        local d = settings.Diameter or DEFAULTS.Diameter
+        local scale = d / 160
+        local function rect(y, height, fontSize)
+            return {
+                x = settings.PositionX + 18 * scale,
+                y = settings.PositionY + y * scale,
+                width = 124 * scale,
+                height = height * scale,
+                fontSize = math.max(1, math.floor(fontSize * scale + 0.5))
+            }
+        end
+        result.background = {
+            x = settings.PositionX, y = settings.PositionY,
+            width = d, height = d
+        }
+        result.thickness = 14 * scale
+        result.showRing = settings.ShowProgressBar
+        if settings.ShowTitle then result.title = rect(23, 32, 11) end
+        result.countdown = rect(57, 42, 27)
+        if settings.ShowStatus then result.status = rect(98, 35, 10) end
         return result
     end
 
